@@ -1,0 +1,20 @@
+# Build output
+/build/
+/out/
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+.vs/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+
+# vcpkg
+/vcpkg/
+/vcpkg_installed/
+
+# Extracted test data (keep the zip, ignore unzipped series)
+/image/CT_series_abdomen_101slices/

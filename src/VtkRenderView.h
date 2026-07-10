@@ -1,0 +1,42 @@
+#pragma once
+
+#include <memory>
+
+// A single VTK-backed viewport embedded in an MFC child window.
+//
+// Embed strategy (기획서 §8.2): we do NOT use the deprecated vtkGUISupportMFC.
+// Instead the VTK render window is parented to this CWnd's HWND via the generic
+// vtkRenderWindow::SetParentId API (the factory yields a vtkWin32OpenGLRenderWindow
+// on Windows), and a vtkRenderWindowInteractor drives interaction. VTK headers are
+// confined to the .cpp through a pImpl so the Windows min/max / GetClassName macro
+// conflicts never leak into the rest of the MFC shell.
+class CVtkRenderView : public CWnd
+{
+public:
+    enum class ViewKind { Axial, Sagittal, Coronal, Volume3D };
+
+    CVtkRenderView() noexcept;
+    ~CVtkRenderView() override;
+
+    // Create the child window and bring up the VTK pipeline.
+    BOOL CreateEmbedded(CWnd* pParent, ViewKind kind, UINT nID);
+
+    void RenderNow();
+
+protected:
+    afx_msg int  OnCreate(LPCREATESTRUCT lpCreateStruct);
+    afx_msg void OnSize(UINT nType, int cx, int cy);
+    afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+    void PostNcDestroy() override;
+
+    DECLARE_MESSAGE_MAP()
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+    ViewKind m_kind = ViewKind::Axial;
+
+    void InitVtk();
+    void ShutdownVtk();
+    static const char* KindLabel(ViewKind kind);
+};

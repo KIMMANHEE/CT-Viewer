@@ -1,0 +1,124 @@
+// Microsoft Visual C++ generated resource script.
+#include "Resource.h"
+
+#define APSTUDIO_READONLY_SYMBOLS
+#include "afxres.h"
+#include "verrsrc.h"
+#undef APSTUDIO_READONLY_SYMBOLS
+
+#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+#pragma code_page(1252)
+
+/////////////////////////////////////////////////////////////////////////////
+// Menu
+IDR_MAINFRAME MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Open DICOM Directory...\tCtrl+O", ID_FILE_OPEN_DICOM
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit",                            ID_APP_EXIT
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&3-Split Layout",                  ID_VIEW_LAYOUT_3
+        MENUITEM "&4-Split Layout",                  ID_VIEW_LAYOUT_4
+        MENUITEM SEPARATOR
+        MENUITEM "&Patient / Series Panel",          ID_VIEW_PATIENTPANEL
+        MENUITEM "&Status Bar",                      ID_VIEW_STATUS_BAR
+    END
+    POPUP "&Measure"
+    BEGIN
+        MENUITEM "&Length (mm)",                     ID_MEASURE_LENGTH
+        MENUITEM "&HU Probe",                        ID_MEASURE_HU
+        MENUITEM SEPARATOR
+        MENUITEM "&Clear Measurements",              ID_MEASURE_CLEAR
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&About CT DICOM Viewer...",        ID_APP_ABOUT
+    END
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// Accelerator
+IDR_MAINFRAME ACCELERATORS
+BEGIN
+    "O",            ID_FILE_OPEN_DICOM,     VIRTKEY, CONTROL
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// Dialog
+IDD_ABOUTBOX DIALOGEX 0, 0, 250, 92
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "About CT DICOM Viewer"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "CT DICOM Viewer",IDC_STATIC,42,12,180,10,SS_NOPREFIX
+    LTEXT           "Offline Windows CT viewer (MFC + DCMTK + VTK).",IDC_STATIC,42,26,190,10
+    LTEXT           "3-plane MPR - distance (mm) - HU measurement.",IDC_STATIC,42,38,190,10
+    DEFPUSHBUTTON   "OK",IDOK,98,68,50,14,WS_GROUP
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// Version
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "CT DICOM Viewer"
+            VALUE "FileVersion", "0.1.0.0"
+            VALUE "InternalName", "CTViewer.exe"
+            VALUE "OriginalFilename", "CTViewer.exe"
+            VALUE "ProductName", "CT DICOM Viewer"
+            VALUE "ProductVersion", "0.1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// String Table
+STRINGTABLE
+BEGIN
+    IDR_MAINFRAME           "CT DICOM Viewer\n\nCTViewer\n\n\nCTViewer.Document\nCT Document"
+END
+
+STRINGTABLE
+BEGIN
+    ID_FILE_OPEN_DICOM      "Open a DICOM directory or series\nOpen DICOM"
+    ID_VIEW_LAYOUT_3        "Show a 3-split viewport layout"
+    ID_VIEW_LAYOUT_4        "Show a 4-split viewport layout (adds 3D)"
+    ID_VIEW_PATIENTPANEL    "Show or hide the patient / series panel"
+    ID_MEASURE_LENGTH       "Measure straight-line distance in millimeters"
+    ID_MEASURE_HU           "Probe the HU value at a pixel"
+    ID_MEASURE_CLEAR        "Clear all measurements"
+END
+
+STRINGTABLE
+BEGIN
+    ID_INDICATOR_POS        "X:--- Y:---"
+    ID_INDICATOR_HU         "HU:----"
+    ID_INDICATOR_ZOOM       "Zoom:100%"
+    ID_INDICATOR_WLWW       "WL:-- WW:--"
+    ID_INDICATOR_MODE       "Mode: Pan"
+END
+
+#endif    // English (United States) resources
