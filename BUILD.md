@@ -15,31 +15,42 @@
 
 ## 1. vcpkg 준비
 
+**옵션 A (권장) — Visual Studio 내장 vcpkg 사용**: VS 2022/2026의 "Developer PowerShell"을
+열면 `VCPKG_ROOT`가 VS에 내장된 vcpkg로 자동 설정됩니다. 별도 설치가 필요 없습니다.
+(내장 vcpkg 경로 예: `...\Microsoft Visual Studio\18\Community\VC\vcpkg`)
+
+**옵션 B — vcpkg를 직접 설치** (프로젝트와 별개의 독립 폴더에):
+
 ```bat
+cd C:\dev
 git clone https://github.com/microsoft/vcpkg
 .\vcpkg\bootstrap-vcpkg.bat
-setx VCPKG_ROOT "C:\path\to\vcpkg"
+setx VCPKG_ROOT "C:\dev\vcpkg"
 ```
 
-의존성은 `vcpkg.json` 매니페스트로 고정되어 있어 **별도 설치 명령이 필요 없습니다**
-(CMake 구성 시 자동 설치). 다만 VTK는 최초 빌드가 오래 걸립니다(수십 분~1시간+).
-미리 받아두려면:
+> `setx` 후에는 터미널/VS를 **다시 열어야** 적용됩니다. `C:\dev\vcpkg`와 프로젝트
+> `C:\dev\CT-Viewer`는 **나란히**(형제) 두세요 — vcpkg를 프로젝트 안에 넣지 않습니다.
 
-```bat
-vcpkg install --triplet x64-windows
-```
+의존성은 `vcpkg.json` 매니페스트로 고정되어 있어 **별도 install 명령이 필요 없습니다**
+(CMake 구성 시 자동 설치). VTK는 최초 빌드가 오래 걸립니다(수십 분~1시간+).
 
 ## 2. 구성 & 빌드
 
-리포지토리 루트에서:
+> ⚠️ **일반 PowerShell/CMD가 아니라 "Developer PowerShell for VS 20xx"** 에서 실행하세요.
+> 그래야 `cmake`/`MSBuild`가 PATH에 잡힙니다. 확인: `cmake --version`.
 
-```bat
-cmake --preset vs2022
+리포지토리 루트(`C:\dev\CT-Viewer`)에서:
+
+```powershell
+cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake"
 cmake --build build --config Debug
 ```
 
-또는 Visual Studio에서 **폴더 열기(Open Folder)** 로 루트를 열면 `CMakePresets.json`을
-자동 인식합니다. 산출물: `build\Debug\CTViewer.exe`.
+- `-G`(제너레이터)를 **생략**했으므로 CMake가 **설치된 최신 Visual Studio를 자동 선택**합니다
+  (VS2026도 OK). `CMakePresets.json`의 `vs2022` 프리셋은 VS2022가 설치된 경우에만 쓰세요.
+- 첫 번째 명령에서 vcpkg가 DCMTK/VTK를 자동 설치·빌드합니다.
+
+산출물: `build\Debug\CTViewer.exe`.
 
 > `POST_BUILD` 단계가 DCMTK/VTK DLL을 exe 옆으로 복사합니다(오프라인 번들 준비, N1).
 
