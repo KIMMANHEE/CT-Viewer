@@ -1,0 +1,125 @@
+#include "pch.h"
+#include "ViewportContainer.h"
+#include "Resource.h"
+#include "Theme.h"
+
+#ifdef _DEBUG
+#define new DEBUG_NEW
+#endif
+
+IMPLEMENT_DYNCREATE(CViewportContainer, CView)
+
+BEGIN_MESSAGE_MAP(CViewportContainer, CView)
+    ON_WM_CREATE()
+    ON_WM_SIZE()
+    ON_WM_ERASEBKGND()
+    ON_COMMAND(ID_VIEW_LAYOUT_3, &CViewportContainer::OnViewLayout3)
+    ON_COMMAND(ID_VIEW_LAYOUT_4, &CViewportContainer::OnViewLayout4)
+    ON_UPDATE_COMMAND_UI(ID_VIEW_LAYOUT_3, &CViewportContainer::OnUpdateViewLayout3)
+    ON_UPDATE_COMMAND_UI(ID_VIEW_LAYOUT_4, &CViewportContainer::OnUpdateViewLayout4)
+END_MESSAGE_MAP()
+
+namespace {
+    constexpr UINT kChildIdBase = 1100;
+    constexpr int  kGap = 3;   // dark gutter between viewports
+}
+
+CViewportContainer::CViewportContainer() noexcept = default;
+
+void CViewportContainer::OnDraw(CDC* /*pDC*/)
+{
+    // Nothing to draw here — each child CVtkRenderView renders itself.
+}
+
+int CViewportContainer::OnCreate(LPCREATESTRUCT lpCreateStruct)
+{
+    if (CView::OnCreate(lpCreateStruct) == -1)
+        return -1;
+
+    const CVtkRenderView::ViewKind kinds[4] = {
+        CVtkRenderView::ViewKind::Axial,
+        CVtkRenderView::ViewKind::Sagittal,
+        CVtkRenderView::ViewKind::Coronal,
+        CVtkRenderView::ViewKind::Volume3D,
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        if (!m_views[i].CreateEmbedded(this, kinds[i], kChildIdBase + i))
+        {
+            TRACE1("Failed to create VTK viewport %d\n", i);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+void CViewportContainer::LayoutViews()
+{
+    if (!::IsWindow(m_views[0].GetSafeHwnd()))
+        return;
+
+    CRect rc;
+    GetClientRect(rc);
+
+    const int cellW = (rc.Width()  - kGap) / 2;
+    const int cellH = (rc.Height() - kGap) / 2;
+    const int rightX = rc.left + cellW + kGap;
+    const int botY   = rc.top  + cellH + kGap;
+
+    // 0=Axial TL, 1=Sagittal TR, 2=Coronal BL, 3=3D BR
+    const CRect cells[4] = {
+        CRect(rc.left, rc.top, rc.left + cellW, rc.top + cellH),
+        CRect(rightX,  rc.top, rightX + cellW, rc.top + cellH),
+        CRect(rc.left, botY,   rc.left + cellW, botY + cellH),
+        CRect(rightX,  botY,   rightX + cellW, botY + cellH),
+    };
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const bool visible = (i < 3) || (m_layout == 4);
+        m_views[i].ShowWindow(visible ? SW_SHOW : SW_HIDE);
+        if (visible)
+        {
+            m_views[i].MoveWindow(cells[i], TRUE);
+            m_views[i].RenderNow();
+        }
+    }
+}
+
+void CViewportContainer::OnSize(UINT nType, int cx, int cy)
+{
+    CView::OnSize(nType, cx, cy);
+    LayoutViews();
+}
+
+BOOL CViewportContainer::OnEraseBkgnd(CDC* pDC)
+{
+    // Fill the gutters/blank cell with the dark app background.
+    CRect rc;
+    GetClientRect(rc);
+    CBrush brush(theme::kBgWindow);
+    pDC->FillRect(rc, &brush);
+    return TRUE;
+}
+
+void CViewportContainer::OnViewLayout3()
+{
+    m_layout = 3;
+    LayoutViews();
+}
+
+void CViewportContainer::OnViewLayout4()
+{
+    m_layout = 4;
+    LayoutViews();
+}
+
+void CViewportContainer::OnUpdateViewLayout3(CCmdUI* pCmdUI)
+{
+    pCmdUI->SetRadio(m_layout == 3);
+}
+
+void CViewportContainer::OnUpdateViewLayout4(CCmdUI* pCmdUI)
+{
+    pCmdUI->SetRadio(m_layout == 4);
+}

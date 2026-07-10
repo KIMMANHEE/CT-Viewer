@@ -1,0 +1,34 @@
+#pragma once
+
+#include "VtkRenderView.h"
+
+// The SDI view: hosts four VTK viewports in a 2x2 grid (Axial / Sagittal /
+// Coronal / 3D). Layout toggles between 3-split (3D hidden) and 4-split.
+// MFC sizes this view to the client area left after the docked panel, so the
+// grid always fills the remaining space (기획서 §5).
+class CViewportContainer : public CView
+{
+    DECLARE_DYNCREATE(CViewportContainer)
+
+protected:
+    CViewportContainer() noexcept;
+
+public:
+    void OnDraw(CDC* pDC) override;   // required by CView; VTK does the real drawing
+
+protected:
+    CVtkRenderView m_views[4];
+    int m_layout = 4;                 // 3 or 4 visible panels
+
+    void LayoutViews();
+
+    afx_msg int  OnCreate(LPCREATESTRUCT lpCreateStruct);
+    afx_msg void OnSize(UINT nType, int cx, int cy);
+    afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+    afx_msg void OnViewLayout3();
+    afx_msg void OnViewLayout4();
+    afx_msg void OnUpdateViewLayout3(CCmdUI* pCmdUI);
+    afx_msg void OnUpdateViewLayout4(CCmdUI* pCmdUI);
+
+    DECLARE_MESSAGE_MAP()
+};
