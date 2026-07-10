@@ -3,25 +3,9 @@
   "name": "ct-dicom-viewer",
   "version": "0.1.0",
   "description": "Offline Windows CT DICOM viewer (MFC + DCMTK + VTK)",
-  "builtin-baseline": "2024-09-01",
+  "builtin-baseline": "cb2981c4e03d421fa03b9bb5044cd1986180e7e4",
   "dependencies": [
-    {
-      "name": "dcmtk",
-      "comment": "JPEG / JPEG-LS / RLE codecs must be linked so compressed transfer syntaxes decode (기획서 §3.1, §12).",
-      "features": [
-        "jpeg",
-        "tiff",
-        "png"
-      ]
-    },
-    {
-      "name": "vtk",
-      "comment": "Core rendering + interaction widgets. opengl is the default backend used for the MFC HWND embed.",
-      "default-features": false,
-      "features": [
-        "opengl"
-      ]
-    }
-  ],
-  "overrides": []
+    "dcmtk",
+    "vtk"
+  ]
 }
