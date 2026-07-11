@@ -78,6 +78,11 @@ cmake --build build --config Debug
 로그 전체**와, 실행됐다면 **창 스크린샷**을 붙여 주세요. 특히:
 
 - `find_package(VTK ...)` 컴포넌트 이름 불일치 → 설치된 VTK 버전에 맞춰 조정
+- **VTK 자체 컴파일 실패** → `vcpkg.json`에서 vtk는 `default-features: false`(core만)로
+  받습니다. 우리가 링크하는 렌더/이미징/인터랙션 모듈은 전부 core에 포함됩니다. 그래도
+  최신 MSVC(예: VS2026 14.51)에서 core VTK가 깨지면, VS Installer로 **v143(VS2022) 빌드
+  도구**를 설치하고 커스텀 트리플릿(`set(VCPKG_PLATFORM_TOOLSET v143)`)으로 빌드하세요.
+  실제 에러는 `build\vcpkg_installed\vcpkg\blds\vtk\install-x64-windows-dbg-out.log` 참고.
 - `vtkGUISupportMFC` 관련 에러 → 사용 안 함(HWND 임베드 방식). 나오면 알려주세요
 - MFC ↔ VTK 헤더 매크로 충돌(min/max, GetClassName) → `VtkRenderView.cpp` 상단에서 처리 중
 - DLL 누락으로 실행 실패 → 어떤 DLL인지 알려주면 번들 목록에 추가
