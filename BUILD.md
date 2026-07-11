@@ -54,6 +54,31 @@ cmake --build build --config Debug
 
 > `POST_BUILD` 단계가 DCMTK/VTK DLL을 exe 옆으로 복사합니다(오프라인 번들 준비, N1).
 
+### 2.1 ⚠️ VS2026(MSVC 14.5x)에서 VTK가 안 빌드되면 — v143 툴셋 사용
+
+VS2026의 최신 STL은 `stdext::checked_array_iterator`를 **삭제**했는데, VTK 9.3의 내장 fmt가
+이를 사용해 **Debug 빌드에서 컴파일 에러**가 납니다(`error C2653: 'stdext' ...`). 검증된
+**v143(VS2022) 툴셋**으로 빌드하면 해결됩니다. 리포지토리에 v143 트리플릿
+(`triplets/x64-windows-v143.cmake`)이 포함되어 있습니다.
+
+**준비**: VS Installer → VS 수정 → 개별 구성 요소 → **"MSVC v143 - VS 2022 C++ x64/x86 빌드
+도구(최신)"** 설치. (목록에 없으면 VS2022 Build Tools를 별도 설치)
+
+**빌드** (build 폴더를 지우고 새로 구성):
+```powershell
+Remove-Item -Recurse -Force C:\dev\CT-Viewer\build -ErrorAction SilentlyContinue
+cmake -B build -S . -T v143 `
+  -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+  -DVCPKG_OVERLAY_TRIPLETS=triplets `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-v143
+cmake --build build --config Debug
+```
+
+- `-T v143` : 앱 자체도 v143으로 빌드(라이브러리와 툴셋 일치)
+- `-DVCPKG_OVERLAY_TRIPLETS=triplets -DVCPKG_TARGET_TRIPLET=x64-windows-v143` : vcpkg가
+  DCMTK/VTK를 v143으로 빌드
+- 트리플릿이 바뀌므로 의존성이 v143으로 **다시 빌드**됩니다(1회, 시간 소요).
+
 ## 3. M0 완료 기준 (DoD)
 
 - [ ] vcpkg가 DCMTK, VTK를 성공적으로 빌드
