@@ -3,6 +3,8 @@
 #include "VtkRenderView.h"
 #include "DicomTypes.h"
 
+class IViewListener;
+
 // The SDI view: hosts four VTK viewports in a 2x2 grid (Axial / Sagittal /
 // Coronal / 3D). Layout toggles between 3-split (3D hidden) and 4-split.
 // MFC sizes this view to the client area left after the docked panel, so the
@@ -21,10 +23,14 @@ public:
     // planar views. Returns false with a reason in `error` on failure.
     bool LoadDicomDirectory(const CString& directory, DicomVolumeMeta& meta, CString& error);
 
+    // Route viewport events (measurements) to the main frame's UI.
+    void SetViewListener(IViewListener* listener);
+
 protected:
     CVtkRenderView m_views[4];
     int m_layout = 4;                 // 3 or 4 visible panels
     bool m_huMode = false;            // HU probe measurement mode
+    IViewListener* m_listener = nullptr;
 
     void LayoutViews();
 

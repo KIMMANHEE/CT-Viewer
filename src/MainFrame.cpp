@@ -99,7 +99,28 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
     m_wndLeftPanel.EnableDocking(CBRS_ALIGN_ANY);
     DockPane(&m_wndLeftPanel);
 
+    if (!m_wndMeasurePanel.Create(_T("Measurements"), this, CRect(0, 0, 240, 400),
+                                  TRUE, ID_VIEW_MEASUREPANEL,
+                                  WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN |
+                                  CBRS_RIGHT | CBRS_FLOAT_MULTI))
+    {
+        TRACE0("Failed to create measurements panel\n");
+        return -1;
+    }
+    m_wndMeasurePanel.EnableDocking(CBRS_ALIGN_ANY);
+    DockPane(&m_wndMeasurePanel);
+
     return 0;
+}
+
+void CMainFrame::OnMeasurementAdded(const MeasurementInfo& m)
+{
+    m_wndMeasurePanel.AddMeasurement(m);
+}
+
+void CMainFrame::OnMeasurementsCleared()
+{
+    m_wndMeasurePanel.Clear();
 }
 
 void CMainFrame::OnViewPatientPanel()
@@ -127,6 +148,7 @@ void CMainFrame::OnFileOpenDicom()
         AfxMessageBox(_T("Viewport is not ready."), MB_ICONWARNING);
         return;
     }
+    pView->SetViewListener(this);   // measurements now flow to the right panel
 
     DicomVolumeMeta meta;
     CString error;

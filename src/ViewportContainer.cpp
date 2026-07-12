@@ -11,6 +11,7 @@
 #undef max
 #endif
 #include "DicomSeriesLoader.h"
+#include "ViewEvents.h"
 #include <vtkImageData.h>
 #include <vtkSmartPointer.h>
 
@@ -59,6 +60,13 @@ bool CViewportContainer::LoadDicomDirectory(const CString& directory,
 
     LayoutViews();
     return true;
+}
+
+void CViewportContainer::SetViewListener(IViewListener* listener)
+{
+    m_listener = listener;
+    for (auto& view : m_views)
+        view.SetListener(listener);
 }
 
 int CViewportContainer::OnCreate(LPCREATESTRUCT lpCreateStruct)
@@ -187,4 +195,6 @@ void CViewportContainer::OnMeasureClear()
         m_views[i].SetHuProbeMode(false);
         m_views[i].ClearMeasurements();
     }
+    if (m_listener)
+        m_listener->OnMeasurementsCleared();
 }

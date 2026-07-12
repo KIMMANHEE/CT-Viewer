@@ -4,6 +4,7 @@
 
 class vtkImageData;   // forward-declared; full type only in the .cpp
 class vtkObject;      // for the VTK observer callback signature
+class IViewListener;  // reports measurements up to the MFC UI
 
 // A single VTK-backed viewport embedded in an MFC child window.
 //
@@ -23,6 +24,9 @@ public:
 
     // Create the child window and bring up the VTK pipeline.
     BOOL CreateEmbedded(CWnd* pParent, ViewKind kind, UINT nID);
+
+    // Where completed measurements are reported (right panel).
+    void SetListener(IViewListener* listener) { m_listener = listener; }
 
     // Show a real HU volume, sliced according to this view's ViewKind
     // (Axial=XY, Coronal=XZ, Sagittal=YZ). No-op for the 3D view.
@@ -48,10 +52,12 @@ private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;
     ViewKind m_kind = ViewKind::Axial;
+    IViewListener* m_listener = nullptr;
 
     void InitVtk();
     void ShutdownVtk();
     void UpdateOverlay();   // refresh corner annotations from current viewer state
     static void OnVtkEvent(vtkObject* caller, unsigned long eid, void* clientData, void* callData);
+    static void OnDistanceEvent(vtkObject* caller, unsigned long eid, void* clientData, void* callData);
     static const char* KindLabel(ViewKind kind);
 };

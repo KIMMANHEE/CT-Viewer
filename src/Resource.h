@@ -9,6 +9,7 @@
 #define ID_VIEW_LAYOUT_3               32772   // 3-split layout
 #define ID_VIEW_LAYOUT_4               32773   // 4-split layout (adds 3D panel)
 #define ID_VIEW_PATIENTPANEL           32774   // toggle left patient/series panel
+#define ID_VIEW_MEASUREPANEL           32778   // right measurements panel
 #define ID_MEASURE_LENGTH              32775   // distance (mm) tool
 #define ID_MEASURE_HU                  32776   // HU probe tool
 #define ID_MEASURE_CLEAR               32777   // clear all measurements

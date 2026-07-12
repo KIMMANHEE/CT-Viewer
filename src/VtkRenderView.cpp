@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "VtkRenderView.h"
 #include "Theme.h"
+#include "ViewEvents.h"
 
 // Reconcile Windows macros with VTK's C++ API before pulling in VTK headers.
 #ifdef min
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include <vtkSmartPointer.h>
@@ -40,6 +42,15 @@
 // ---------------------------------------------------------------------------
 // pImpl: all VTK objects live here, out of the header.
 // ---------------------------------------------------------------------------
+// One placed distance widget plus the bookkeeping to report it exactly once.
+struct DistanceEntry
+{
+    vtkSmartPointer<vtkDistanceWidget>  widget;
+    vtkSmartPointer<vtkCallbackCommand> endCmd;
+    CVtkRenderView* owner = nullptr;
+    bool reported = false;
+};
+
 struct CVtkRenderView::Impl
 {
     vtkSmartPointer<vtkRenderWindow>            renderWindow;
@@ -51,7 +62,7 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
     vtkSmartPointer<vtkCallbackCommand>         clickCmd;     // left-click -> HU probe
     vtkSmartPointer<vtkCellPicker>              picker;
-    std::vector<vtkSmartPointer<vtkDistanceWidget>> distanceWidgets;
+    std::vector<std::unique_ptr<DistanceEntry>> distances;
     unsigned long huObserverTag = 0;
     bool hasVolume = false;
     bool huMode = false;
@@ -207,6 +218,15 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
                 std::snprintf(buf, sizeof(buf), "HU: %.0f", hu);
                 self->m_impl->annotation->SetText(3, buf);   // upper-right
                 v->Render();
+
+                if (self->m_listener)
+                {
+                    MeasurementInfo mi;
+                    mi.kind = 1;
+                    mi.viewName = KindLabel(self->m_kind);
+                    mi.value = hu;
+                    self->m_listener->OnMeasurementAdded(mi);
+                }
             }
         }
         return;
@@ -284,18 +304,52 @@ void CVtkRenderView::AddDistanceMeasurement()
     if (!m_impl || !m_impl->interactor || m_kind == ViewKind::Volume3D)
         return;
 
-    auto widget = vtkSmartPointer<vtkDistanceWidget>::New();
-    widget->SetInteractor(m_impl->interactor);
-    widget->CreateDefaultRepresentation();
+    auto entry = std::make_unique<DistanceEntry>();
+    entry->owner = this;
+    entry->widget = vtkSmartPointer<vtkDistanceWidget>::New();
+    entry->widget->SetInteractor(m_impl->interactor);
+    entry->widget->CreateDefaultRepresentation();
 
-    if (auto* rep = vtkDistanceRepresentation2D::SafeDownCast(widget->GetRepresentation()))
+    if (auto* rep = vtkDistanceRepresentation2D::SafeDownCast(entry->widget->GetRepresentation()))
     {
         rep->SetLabelFormat("%.1f mm");                 // spacing is mm -> world distance is mm
         if (rep->GetAxis() && rep->GetAxis()->GetProperty())
             rep->GetAxis()->GetProperty()->SetColor(0.29, 0.87, 0.50); // green (기획서 §5)
     }
-    widget->On();   // now waiting for the user's two clicks
-    m_impl->distanceWidgets.push_back(widget);
+
+    // Report the distance to the UI once, when the second point completes it.
+    entry->endCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+    entry->endCmd->SetCallback(&CVtkRenderView::OnDistanceEvent);
+    entry->endCmd->SetClientData(entry.get());
+    entry->widget->AddObserver(vtkCommand::EndInteractionEvent, entry->endCmd);
+
+    entry->widget->On();   // now waiting for the user's two clicks
+    m_impl->distances.push_back(std::move(entry));
+}
+
+void CVtkRenderView::OnDistanceEvent(vtkObject* /*caller*/, unsigned long /*eid*/,
+                                     void* clientData, void* /*callData*/)
+{
+    auto* entry = static_cast<DistanceEntry*>(clientData);
+    if (entry == nullptr || entry->reported || entry->owner == nullptr)
+        return;
+
+    auto* rep = vtkDistanceRepresentation2D::SafeDownCast(entry->widget->GetRepresentation());
+    if (rep == nullptr)
+        return;
+    const double d = rep->GetDistance();
+    if (d <= 0.0)
+        return;   // only the first point placed so far
+
+    entry->reported = true;
+    if (entry->owner->m_listener)
+    {
+        MeasurementInfo mi;
+        mi.kind = 0;
+        mi.viewName = KindLabel(entry->owner->m_kind);
+        mi.value = d;
+        entry->owner->m_listener->OnMeasurementAdded(mi);
+    }
 }
 
 void CVtkRenderView::ClearMeasurements()
@@ -303,9 +357,9 @@ void CVtkRenderView::ClearMeasurements()
     if (!m_impl)
         return;
 
-    for (auto& w : m_impl->distanceWidgets)
-        if (w) w->Off();
-    m_impl->distanceWidgets.clear();
+    for (auto& e : m_impl->distances)
+        if (e && e->widget) e->widget->Off();
+    m_impl->distances.clear();
 
     if (m_impl->annotation)
         m_impl->annotation->SetText(3, "");   // clear the upper-right HU readout
