@@ -3,6 +3,7 @@
 #include <memory>
 
 class vtkImageData;   // forward-declared; full type only in the .cpp
+class vtkObject;      // for the VTK observer callback signature
 
 // A single VTK-backed viewport embedded in an MFC child window.
 //

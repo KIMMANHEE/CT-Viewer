@@ -177,7 +177,7 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
     auto* self = static_cast<CVtkRenderView*>(clientData);
     if (self == nullptr || !self->m_impl || !self->m_impl->viewer)
         return;
-    auto* v = self->m_impl->viewer;
+    auto* v = self->m_impl->viewer.Get();
 
     if (eid == vtkCommand::MouseWheelForwardEvent)
     {
@@ -198,7 +198,7 @@ void CVtkRenderView::UpdateOverlay()
 {
     if (!m_impl || !m_impl->viewer || !m_impl->annotation)
         return;
-    auto* v = m_impl->viewer;
+    auto* v = m_impl->viewer.Get();
 
     // Upper-left: view name.
     m_impl->annotation->SetText(2, KindLabel(m_kind));
