@@ -35,6 +35,7 @@ protected:
     afx_msg void OnViewLayout4();
     afx_msg void OnUpdateViewLayout3(CCmdUI* pCmdUI);
     afx_msg void OnUpdateViewLayout4(CCmdUI* pCmdUI);
+    afx_msg void OnMeasureLength();
     afx_msg void OnMeasureHu();
     afx_msg void OnUpdateMeasureHu(CCmdUI* pCmdUI);
     afx_msg void OnMeasureClear();
