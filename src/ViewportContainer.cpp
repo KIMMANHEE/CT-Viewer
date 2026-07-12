@@ -28,6 +28,9 @@ BEGIN_MESSAGE_MAP(CViewportContainer, CView)
     ON_COMMAND(ID_VIEW_LAYOUT_4, &CViewportContainer::OnViewLayout4)
     ON_UPDATE_COMMAND_UI(ID_VIEW_LAYOUT_3, &CViewportContainer::OnUpdateViewLayout3)
     ON_UPDATE_COMMAND_UI(ID_VIEW_LAYOUT_4, &CViewportContainer::OnUpdateViewLayout4)
+    ON_COMMAND(ID_MEASURE_HU, &CViewportContainer::OnMeasureHu)
+    ON_UPDATE_COMMAND_UI(ID_MEASURE_HU, &CViewportContainer::OnUpdateMeasureHu)
+    ON_COMMAND(ID_MEASURE_CLEAR, &CViewportContainer::OnMeasureClear)
 END_MESSAGE_MAP()
 
 namespace {
@@ -148,4 +151,26 @@ void CViewportContainer::OnUpdateViewLayout3(CCmdUI* pCmdUI)
 void CViewportContainer::OnUpdateViewLayout4(CCmdUI* pCmdUI)
 {
     pCmdUI->SetRadio(m_layout == 4);
+}
+
+void CViewportContainer::OnMeasureHu()
+{
+    m_huMode = !m_huMode;
+    for (int i = 0; i < 3; ++i)   // planar views only
+        m_views[i].SetHuProbeMode(m_huMode);
+}
+
+void CViewportContainer::OnUpdateMeasureHu(CCmdUI* pCmdUI)
+{
+    pCmdUI->SetCheck(m_huMode);
+}
+
+void CViewportContainer::OnMeasureClear()
+{
+    m_huMode = false;
+    for (int i = 0; i < 3; ++i)
+    {
+        m_views[i].SetHuProbeMode(false);
+        m_views[i].ClearMeasurements();
+    }
 }
