@@ -24,6 +24,7 @@ public:
 protected:
     CVtkRenderView m_views[4];
     int m_layout = 4;                 // 3 or 4 visible panels
+    bool m_huMode = false;            // HU probe measurement mode
 
     void LayoutViews();
 
@@ -34,6 +35,9 @@ protected:
     afx_msg void OnViewLayout4();
     afx_msg void OnUpdateViewLayout3(CCmdUI* pCmdUI);
     afx_msg void OnUpdateViewLayout4(CCmdUI* pCmdUI);
+    afx_msg void OnMeasureHu();
+    afx_msg void OnUpdateMeasureHu(CCmdUI* pCmdUI);
+    afx_msg void OnMeasureClear();
 
     DECLARE_MESSAGE_MAP()
 };

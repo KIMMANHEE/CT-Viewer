@@ -26,6 +26,7 @@
 #include <vtkInteractorStyleImage.h>
 #include <vtkCallbackCommand.h>
 #include <vtkCommand.h>
+#include <vtkCellPicker.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -43,7 +44,11 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkImageData>               image;
     vtkSmartPointer<vtkCallbackCommand>         wheelCmd;     // wheel -> slice scroll
     vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
+    vtkSmartPointer<vtkCallbackCommand>         clickCmd;     // left-click -> HU probe
+    vtkSmartPointer<vtkCellPicker>              picker;
+    unsigned long huObserverTag = 0;
     bool hasVolume = false;
+    bool huMode = false;
 };
 
 // Build a synthetic 256x256 grayscale slice so M0 proves the image pipeline
@@ -179,6 +184,28 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
         return;
     auto* v = self->m_impl->viewer.Get();
 
+    if (eid == vtkCommand::LeftButtonPressEvent)
+    {
+        // HU probe (F3-2): read the Hounsfield value at the clicked voxel.
+        if (self->m_impl->huMode && self->m_impl->image && self->m_impl->picker)
+        {
+            const int* ep = self->m_impl->interactor->GetEventPosition();
+            self->m_impl->picker->Pick(ep[0], ep[1], 0, v->GetRenderer());
+            if (self->m_impl->picker->GetCellId() >= 0)
+            {
+                int ijk[3] = { 0, 0, 0 };
+                self->m_impl->picker->GetPointIJK(ijk);
+                const double hu =
+                    self->m_impl->image->GetScalarComponentAsDouble(ijk[0], ijk[1], ijk[2], 0);
+                char buf[64];
+                std::snprintf(buf, sizeof(buf), "HU: %.0f", hu);
+                self->m_impl->annotation->SetText(3, buf);   // upper-right
+                v->Render();
+            }
+        }
+        return;
+    }
+
     if (eid == vtkCommand::MouseWheelForwardEvent)
     {
         const int s = v->GetSlice();
@@ -216,6 +243,43 @@ void CVtkRenderView::UpdateOverlay()
     const int smin = v->GetSliceMin(), smax = v->GetSliceMax();
     std::snprintf(buf, sizeof(buf), "Im %d/%d", v->GetSlice() - smin + 1, smax - smin + 1);
     m_impl->annotation->SetText(1, buf);
+}
+
+void CVtkRenderView::SetHuProbeMode(bool on)
+{
+    if (!m_impl || !m_impl->interactor)
+        return;
+
+    if (on && m_impl->huObserverTag == 0)
+    {
+        if (!m_impl->picker)
+            m_impl->picker = vtkSmartPointer<vtkCellPicker>::New();
+        if (!m_impl->clickCmd)
+        {
+            m_impl->clickCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+            m_impl->clickCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+            m_impl->clickCmd->SetClientData(this);
+            m_impl->clickCmd->SetAbortFlagOnExecute(1);   // suppress WL/WW while probing
+        }
+        m_impl->huObserverTag =
+            m_impl->interactor->AddObserver(vtkCommand::LeftButtonPressEvent, m_impl->clickCmd, 1.0);
+        m_impl->huMode = true;
+    }
+    else if (!on && m_impl->huObserverTag != 0)
+    {
+        m_impl->interactor->RemoveObserver(m_impl->huObserverTag);
+        m_impl->huObserverTag = 0;
+        m_impl->huMode = false;
+    }
+}
+
+void CVtkRenderView::ClearMeasurements()
+{
+    if (!m_impl || !m_impl->annotation)
+        return;
+    m_impl->annotation->SetText(3, "");   // clear the upper-right HU readout
+    if (m_impl->viewer)
+        m_impl->viewer->Render();
 }
 
 void CVtkRenderView::ShutdownVtk()

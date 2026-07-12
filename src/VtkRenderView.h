@@ -28,6 +28,10 @@ public:
     // (Axial=XY, Coronal=XZ, Sagittal=YZ). No-op for the 3D view.
     void ShowVolume(vtkImageData* volume, double windowLevel, double windowWidth);
 
+    // Measurement (M3): left-click probes the HU value at the clicked voxel.
+    void SetHuProbeMode(bool on);
+    void ClearMeasurements();
+
     void RenderNow();
 
 protected:
