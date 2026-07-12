@@ -1,11 +1,16 @@
 # Build output
 /build/
 /out/
+/dist/
 [Bb]in/
 [Oo]bj/
 *.user
 *.suo
 .vs/
+
+# Packaging output
+/CTViewer-*.zip
+/installer/Output/
 
 # CMake
 CMakeCache.txt
