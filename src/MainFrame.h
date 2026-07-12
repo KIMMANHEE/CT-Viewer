@@ -21,6 +21,7 @@ protected:
     afx_msg int  OnCreate(LPCREATESTRUCT lpCreateStruct);
     afx_msg void OnViewPatientPanel();
     afx_msg void OnUpdateViewPatientPanel(CCmdUI* pCmdUI);
+    afx_msg void OnFileOpenDicom();
 
     DECLARE_MESSAGE_MAP()
 };

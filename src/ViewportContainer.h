@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VtkRenderView.h"
+#include "DicomTypes.h"
 
 // The SDI view: hosts four VTK viewports in a 2x2 grid (Axial / Sagittal /
 // Coronal / 3D). Layout toggles between 3-split (3D hidden) and 4-split.
@@ -15,6 +16,10 @@ protected:
 
 public:
     void OnDraw(CDC* pDC) override;   // required by CView; VTK does the real drawing
+
+    // Load a DICOM directory into a shared HU volume and show it in the three
+    // planar views. Returns false with a reason in `error` on failure.
+    bool LoadDicomDirectory(const CString& directory, DicomVolumeMeta& meta, CString& error);
 
 protected:
     CVtkRenderView m_views[4];

@@ -30,7 +30,6 @@ END_MESSAGE_MAP()
 // ---------------------------------------------------------------------------
 BEGIN_MESSAGE_MAP(CCTViewerApp, CWinAppEx)
     ON_COMMAND(ID_APP_ABOUT, &CCTViewerApp::OnAppAbout)
-    ON_COMMAND(ID_FILE_OPEN_DICOM, &CCTViewerApp::OnFileOpenDicom)
 END_MESSAGE_MAP()
 
 CCTViewerApp theApp;
@@ -94,17 +93,4 @@ void CCTViewerApp::OnAppAbout()
 {
     CAboutDlg aboutDlg;
     aboutDlg.DoModal();
-}
-
-void CCTViewerApp::OnFileOpenDicom()
-{
-    // M1 will wire the DICOM series loader here. For M0 we only prove the
-    // command routes; pick a directory so the flow is exercisable.
-    CFolderPickerDialog dlg(nullptr, OFN_FILEMUSTEXIST, m_pMainWnd);
-    if (dlg.DoModal() == IDOK)
-    {
-        CString path = dlg.GetPathName();
-        AfxMessageBox(_T("Selected DICOM directory (loader lands in M1):\n") + path,
-                      MB_ICONINFORMATION);
-    }
 }

@@ -107,3 +107,9 @@ void CLeftPanel::ClearPatientInfo()
     m_patientInfo.DeleteAllItems();
     m_seriesList.DeleteAllItems();
 }
+
+void CLeftPanel::SetSeriesSummary(const CString& text)
+{
+    m_seriesList.DeleteAllItems();
+    m_seriesList.InsertItem(0, text);
+}

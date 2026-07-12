@@ -182,6 +182,34 @@ BOOL CVtkRenderView::OnEraseBkgnd(CDC* /*pDC*/)
     return TRUE;
 }
 
+void CVtkRenderView::ShowVolume(vtkImageData* volume, double windowLevel, double windowWidth)
+{
+    if (!m_impl || !m_impl->viewer || volume == nullptr)
+        return;
+    if (m_kind == ViewKind::Volume3D)
+        return;   // 3D volume rendering is a later milestone
+
+    m_impl->image = volume;                 // retain a reference
+    m_impl->viewer->SetInputData(volume);
+
+    switch (m_kind)
+    {
+    case ViewKind::Axial:    m_impl->viewer->SetSliceOrientationToXY(); break; // Z stacks
+    case ViewKind::Coronal:  m_impl->viewer->SetSliceOrientationToXZ(); break;
+    case ViewKind::Sagittal: m_impl->viewer->SetSliceOrientationToYZ(); break;
+    default: break;
+    }
+
+    const int mid = (m_impl->viewer->GetSliceMin() + m_impl->viewer->GetSliceMax()) / 2;
+    m_impl->viewer->SetSlice(mid);
+    m_impl->viewer->SetColorLevel(windowLevel);
+    m_impl->viewer->SetColorWindow(windowWidth);
+
+    m_impl->annotation->SetText(2 /* upper-left */, KindLabel(m_kind));
+    m_impl->viewer->GetRenderer()->ResetCamera();
+    m_impl->viewer->Render();
+}
+
 void CVtkRenderView::RenderNow()
 {
     if (m_impl && m_impl->viewer)
