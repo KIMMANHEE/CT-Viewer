@@ -25,7 +25,9 @@
 #include <vtkImageViewer2.h>
 #include <vtkImageData.h>
 #include <vtkCornerAnnotation.h>
+#include <vtkTextActor.h>
 #include <vtkTextProperty.h>
+#include <vtkCoordinate.h>
 #include <vtkInteractorStyleImage.h>
 #include <vtkCallbackCommand.h>
 #include <vtkCommand.h>
@@ -57,6 +59,8 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkRenderWindowInteractor>  interactor;
     vtkSmartPointer<vtkImageViewer2>            viewer;
     vtkSmartPointer<vtkCornerAnnotation>        annotation;
+    vtkSmartPointer<vtkTextActor>               hud;          // centered WL/WW popup
+    vtkSmartPointer<vtkCallbackCommand>         hudCmd;
     vtkSmartPointer<vtkImageData>               image;
     vtkSmartPointer<vtkCallbackCommand>         wheelCmd;     // wheel -> slice scroll
     vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
@@ -188,6 +192,28 @@ void CVtkRenderView::InitVtk()
     m_impl->interactCmd->SetClientData(this);
     m_impl->interactor->AddObserver(vtkCommand::InteractionEvent, m_impl->interactCmd);
 
+    // Centered WL/WW HUD popup, shown only while the user drags to window/level
+    // (mockup state 2a).
+    m_impl->hud = vtkSmartPointer<vtkTextActor>::New();
+    m_impl->hud->GetTextProperty()->SetFontSize(22);
+    m_impl->hud->GetTextProperty()->SetColor(0.29, 0.87, 0.50);
+    m_impl->hud->GetTextProperty()->SetJustificationToCentered();
+    m_impl->hud->GetTextProperty()->SetVerticalJustificationToCentered();
+    m_impl->hud->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
+    m_impl->hud->GetPositionCoordinate()->SetValue(0.5, 0.5);
+    m_impl->hud->SetVisibility(0);
+    m_impl->viewer->GetRenderer()->AddViewProp(m_impl->hud);
+
+    if (auto* style = m_impl->interactor->GetInteractorStyle())
+    {
+        m_impl->hudCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+        m_impl->hudCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+        m_impl->hudCmd->SetClientData(this);
+        style->AddObserver(vtkCommand::StartWindowLevelEvent, m_impl->hudCmd);
+        style->AddObserver(vtkCommand::WindowLevelEvent,      m_impl->hudCmd);
+        style->AddObserver(vtkCommand::EndWindowLevelEvent,   m_impl->hudCmd);
+    }
+
     m_impl->interactor->Initialize();
     UpdateOverlay();
     m_impl->viewer->Render();
@@ -229,6 +255,28 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
                 }
             }
         }
+        return;
+    }
+
+    if (eid == vtkCommand::StartWindowLevelEvent || eid == vtkCommand::WindowLevelEvent)
+    {
+        if (self->m_impl->hud)
+        {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "WW: %.0f\nWL: %.0f", v->GetColorWindow(), v->GetColorLevel());
+            self->m_impl->hud->SetInput(buf);
+            self->m_impl->hud->SetVisibility(1);
+        }
+        self->UpdateOverlay();
+        v->Render();
+        return;
+    }
+    if (eid == vtkCommand::EndWindowLevelEvent)
+    {
+        if (self->m_impl->hud)
+            self->m_impl->hud->SetVisibility(0);
+        self->UpdateOverlay();
+        v->Render();
         return;
     }
 
