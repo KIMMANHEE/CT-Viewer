@@ -24,6 +24,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MFC_FLAG 2)
 add_compile_definitions(_AFXDLL _UNICODE UNICODE)
 
+# Our sources are UTF-8 (Korean comments, em dashes in placeholder strings).
+# Without this MSVC falls back to the system code page (e.g. 949) and both warns
+# (C4819) and mis-parses non-ASCII string literals (C2001 / C1057). /utf-8 tells
+# MSVC the source (and execution) charset is UTF-8.
+if(MSVC)
+  add_compile_options(/utf-8)
+endif()
+
 # ---------------------------------------------------------------------------
 # Dependencies (provided by vcpkg — see vcpkg.json / BUILD.md)
 # ---------------------------------------------------------------------------
