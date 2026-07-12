@@ -30,6 +30,8 @@ public:
 
     // Measurement (M3): left-click probes the HU value at the clicked voxel.
     void SetHuProbeMode(bool on);
+    // Arm a new distance (mm) measurement: the user then clicks two points.
+    void AddDistanceMeasurement();
     void ClearMeasurements();
 
     void RenderNow();

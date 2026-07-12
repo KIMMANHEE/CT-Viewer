@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 #include <vtkSmartPointer.h>
 #include <vtkNew.h>
@@ -27,6 +28,10 @@
 #include <vtkCallbackCommand.h>
 #include <vtkCommand.h>
 #include <vtkCellPicker.h>
+#include <vtkDistanceWidget.h>
+#include <vtkDistanceRepresentation2D.h>
+#include <vtkAxisActor2D.h>
+#include <vtkProperty2D.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -46,6 +51,7 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
     vtkSmartPointer<vtkCallbackCommand>         clickCmd;     // left-click -> HU probe
     vtkSmartPointer<vtkCellPicker>              picker;
+    std::vector<vtkSmartPointer<vtkDistanceWidget>> distanceWidgets;
     unsigned long huObserverTag = 0;
     bool hasVolume = false;
     bool huMode = false;
@@ -273,11 +279,36 @@ void CVtkRenderView::SetHuProbeMode(bool on)
     }
 }
 
+void CVtkRenderView::AddDistanceMeasurement()
+{
+    if (!m_impl || !m_impl->interactor || m_kind == ViewKind::Volume3D)
+        return;
+
+    auto widget = vtkSmartPointer<vtkDistanceWidget>::New();
+    widget->SetInteractor(m_impl->interactor);
+    widget->CreateDefaultRepresentation();
+
+    if (auto* rep = vtkDistanceRepresentation2D::SafeDownCast(widget->GetRepresentation()))
+    {
+        rep->SetLabelFormat("%.1f mm");                 // spacing is mm -> world distance is mm
+        if (rep->GetAxis() && rep->GetAxis()->GetProperty())
+            rep->GetAxis()->GetProperty()->SetColor(0.29, 0.87, 0.50); // green (기획서 §5)
+    }
+    widget->On();   // now waiting for the user's two clicks
+    m_impl->distanceWidgets.push_back(widget);
+}
+
 void CVtkRenderView::ClearMeasurements()
 {
-    if (!m_impl || !m_impl->annotation)
+    if (!m_impl)
         return;
-    m_impl->annotation->SetText(3, "");   // clear the upper-right HU readout
+
+    for (auto& w : m_impl->distanceWidgets)
+        if (w) w->Off();
+    m_impl->distanceWidgets.clear();
+
+    if (m_impl->annotation)
+        m_impl->annotation->SetText(3, "");   // clear the upper-right HU readout
     if (m_impl->viewer)
         m_impl->viewer->Render();
 }

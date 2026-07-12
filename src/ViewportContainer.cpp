@@ -28,6 +28,7 @@ BEGIN_MESSAGE_MAP(CViewportContainer, CView)
     ON_COMMAND(ID_VIEW_LAYOUT_4, &CViewportContainer::OnViewLayout4)
     ON_UPDATE_COMMAND_UI(ID_VIEW_LAYOUT_3, &CViewportContainer::OnUpdateViewLayout3)
     ON_UPDATE_COMMAND_UI(ID_VIEW_LAYOUT_4, &CViewportContainer::OnUpdateViewLayout4)
+    ON_COMMAND(ID_MEASURE_LENGTH, &CViewportContainer::OnMeasureLength)
     ON_COMMAND(ID_MEASURE_HU, &CViewportContainer::OnMeasureHu)
     ON_UPDATE_COMMAND_UI(ID_MEASURE_HU, &CViewportContainer::OnUpdateMeasureHu)
     ON_COMMAND(ID_MEASURE_CLEAR, &CViewportContainer::OnMeasureClear)
@@ -151,6 +152,19 @@ void CViewportContainer::OnUpdateViewLayout3(CCmdUI* pCmdUI)
 void CViewportContainer::OnUpdateViewLayout4(CCmdUI* pCmdUI)
 {
     pCmdUI->SetRadio(m_layout == 4);
+}
+
+void CViewportContainer::OnMeasureLength()
+{
+    // Distance and HU probe are mutually exclusive (both use the left button).
+    if (m_huMode)
+    {
+        m_huMode = false;
+        for (int i = 0; i < 3; ++i)
+            m_views[i].SetHuProbeMode(false);
+    }
+    for (int i = 0; i < 3; ++i)   // arm a new line in each planar view
+        m_views[i].AddDistanceMeasurement();
 }
 
 void CViewportContainer::OnMeasureHu()
