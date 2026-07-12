@@ -67,17 +67,20 @@ VS2026의 최신 STL은 `stdext::checked_array_iterator`를 **삭제**했는데,
 **빌드** (build 폴더를 지우고 새로 구성):
 ```powershell
 Remove-Item -Recurse -Force C:\dev\CT-Viewer\build -ErrorAction SilentlyContinue
-cmake -B build -S . -T v143 `
+cmake -B build -S . `
   -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
   -DVCPKG_OVERLAY_TRIPLETS=triplets `
   -DVCPKG_TARGET_TRIPLET=x64-windows-v143
 cmake --build build --config Debug
 ```
 
-- `-T v143` : 앱 자체도 v143으로 빌드(라이브러리와 툴셋 일치)
-- `-DVCPKG_OVERLAY_TRIPLETS=triplets -DVCPKG_TARGET_TRIPLET=x64-windows-v143` : vcpkg가
-  DCMTK/VTK를 v143으로 빌드
-- 트리플릿이 바뀌므로 의존성이 v143으로 **다시 빌드**됩니다(1회, 시간 소요).
+- `-DVCPKG_OVERLAY_TRIPLETS=triplets -DVCPKG_TARGET_TRIPLET=x64-windows-v143` : **vcpkg가
+  DCMTK/VTK를 v143으로 빌드**(VTK의 `stdext` 문제 회피). 트리플릿이 바뀌므로 의존성이 v143으로
+  1회 다시 빌드됩니다(시간 소요).
+- ⚠️ **`-T v143`은 앱 구성에 붙이지 마세요.** VS2026 제너레이터는 v143 플랫폼 툴셋을 구동하지
+  못합니다(`error MSB8020`). 앱은 **VS2026 기본 툴셋으로 빌드**하고, v143으로 만들어진
+  라이브러리에 링크합니다 — MSVC v143↔v145는 바이너리 호환이고 앱 코드는 VTK의 문제 헤더
+  (diy2/fmt)를 포함하지 않으므로 안전합니다.
 
 ## 3. M0 완료 기준 (DoD)
 
