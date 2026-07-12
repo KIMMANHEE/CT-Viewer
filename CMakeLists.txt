@@ -123,3 +123,40 @@ add_custom_command(TARGET CTViewer POST_BUILD
     $<TARGET_RUNTIME_DLLS:CTViewer> $<TARGET_FILE_DIR:CTViewer>
   COMMAND_EXPAND_LISTS
 )
+
+# ---------------------------------------------------------------------------
+# Install / packaging — offline standalone bundle (N1, N3). See DEPLOY.md.
+#
+#   cmake --build build --config Release
+#   cmake --install build --config Release --prefix dist
+#   cpack --config build/CPackConfig.cmake -C Release   # -> portable .zip
+#
+# IMPORTANT: package the RELEASE build. Debug CRT/MFC DLLs are not
+# redistributable and are absent on a clean machine.
+# ---------------------------------------------------------------------------
+install(TARGETS CTViewer
+  RUNTIME_DEPENDENCY_SET ctviewer_deps
+  RUNTIME DESTINATION .)
+
+# VTK / DCMTK (+ transitive) runtime DLLs next to the exe. Exclude Windows
+# API-set stubs and anything under System32 (those come from the OS / the CRT
+# redist handled below), so only the app-local third-party DLLs are bundled.
+install(RUNTIME_DEPENDENCY_SET ctviewer_deps
+  DESTINATION .
+  PRE_EXCLUDE_REGEXES  "api-ms-win-.*" "ext-ms-.*"
+  POST_EXCLUDE_REGEXES ".*[/\\\\][Ss]ystem32[/\\\\].*\\.dll")
+
+# MSVC C runtime + MFC redistributables next to the exe. Release only — the
+# module below refuses to copy the non-redistributable debug runtimes.
+set(CMAKE_INSTALL_MFC_LIBRARIES TRUE)
+set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP FALSE)
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ".")
+include(InstallRequiredSystemLibraries)
+
+set(CPACK_GENERATOR "ZIP")
+set(CPACK_PACKAGE_NAME "CTViewer")
+set(CPACK_PACKAGE_VERSION "0.1.0")
+set(CPACK_PACKAGE_FILE_NAME "CTViewer-${CPACK_PACKAGE_VERSION}-win64")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Offline Windows CT DICOM viewer (MFC + DCMTK + VTK)")
+include(CPack)
