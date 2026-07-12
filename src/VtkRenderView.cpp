@@ -36,6 +36,10 @@
 #include <vtkDistanceRepresentation2D.h>
 #include <vtkAxisActor2D.h>
 #include <vtkProperty2D.h>
+#include <vtkLineSource.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkActor.h>
+#include <vtkProperty.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -67,9 +71,16 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkCallbackCommand>         clickCmd;     // left-click -> HU probe
     vtkSmartPointer<vtkCellPicker>              picker;
     std::vector<std::unique_ptr<DistanceEntry>> distances;
+
+    // Crosshair (2b): two in-plane lines + a left-click observer.
+    vtkSmartPointer<vtkCallbackCommand>         crosshairCmd;
+    vtkSmartPointer<vtkLineSource>              chSrcH, chSrcV;
+    vtkSmartPointer<vtkActor>                   chActH, chActV;
     unsigned long huObserverTag = 0;
+    unsigned long crosshairTag = 0;
     bool hasVolume = false;
     bool huMode = false;
+    bool crosshairMode = false;
 };
 
 // Build a synthetic 256x256 grayscale slice so M0 proves the image pipeline
@@ -214,6 +225,28 @@ void CVtkRenderView::InitVtk()
         style->AddObserver(vtkCommand::EndWindowLevelEvent,   m_impl->hudCmd);
     }
 
+    m_impl->picker = vtkSmartPointer<vtkCellPicker>::New();
+
+    // Crosshair line actors (hidden until a point is picked).
+    auto makeCrosshairLine = [this]() {
+        auto src = vtkSmartPointer<vtkLineSource>::New();
+        auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        mapper->SetInputConnection(src->GetOutputPort());
+        auto actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        actor->GetProperty()->SetColor(0.95, 0.80, 0.25);  // amber
+        actor->GetProperty()->SetLineWidth(1.0);
+        actor->SetVisibility(0);
+        m_impl->viewer->GetRenderer()->AddActor(actor);
+        return std::make_pair(src, actor);
+    };
+    {
+        auto h = makeCrosshairLine();
+        m_impl->chSrcH = h.first;  m_impl->chActH = h.second;
+        auto v2 = makeCrosshairLine();
+        m_impl->chSrcV = v2.first;  m_impl->chActV = v2.second;
+    }
+
     m_impl->interactor->Initialize();
     UpdateOverlay();
     m_impl->viewer->Render();
@@ -253,6 +286,20 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
                     mi.value = hu;
                     self->m_listener->OnMeasurementAdded(mi);
                 }
+            }
+        }
+        else if (self->m_impl->crosshairMode && self->m_impl->image &&
+                 self->m_impl->picker && self->m_crosshairSink)
+        {
+            // Crosshair localize (2b): report the picked world point; the
+            // container syncs every planar view to it.
+            const int* ep = self->m_impl->interactor->GetEventPosition();
+            self->m_impl->picker->Pick(ep[0], ep[1], 0, v->GetRenderer());
+            if (self->m_impl->picker->GetCellId() >= 0)
+            {
+                double wp[3] = { 0, 0, 0 };
+                self->m_impl->picker->GetPickPosition(wp);
+                self->m_crosshairSink->OnCrosshairPicked(wp[0], wp[1], wp[2]);
             }
         }
         return;
@@ -413,6 +460,86 @@ void CVtkRenderView::ClearMeasurements()
         m_impl->annotation->SetText(3, "");   // clear the upper-right HU readout
     if (m_impl->viewer)
         m_impl->viewer->Render();
+}
+
+void CVtkRenderView::SetCrosshairMode(bool on)
+{
+    if (!m_impl || !m_impl->interactor)
+        return;
+
+    if (on && m_impl->crosshairTag == 0)
+    {
+        if (!m_impl->crosshairCmd)
+        {
+            m_impl->crosshairCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+            m_impl->crosshairCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+            m_impl->crosshairCmd->SetClientData(this);
+            m_impl->crosshairCmd->SetAbortFlagOnExecute(1);
+        }
+        m_impl->crosshairTag =
+            m_impl->interactor->AddObserver(vtkCommand::LeftButtonPressEvent, m_impl->crosshairCmd, 1.0);
+        m_impl->crosshairMode = true;
+    }
+    else if (!on && m_impl->crosshairTag != 0)
+    {
+        m_impl->interactor->RemoveObserver(m_impl->crosshairTag);
+        m_impl->crosshairTag = 0;
+        m_impl->crosshairMode = false;
+        ClearCrosshair();
+    }
+}
+
+void CVtkRenderView::SetCrosshairWorld(double x, double y, double z)
+{
+    if (!m_impl || !m_impl->image || !m_impl->viewer || m_kind == ViewKind::Volume3D)
+        return;
+
+    double b[6], o[3], s[3];
+    m_impl->image->GetBounds(b);
+    m_impl->image->GetOrigin(o);
+    m_impl->image->GetSpacing(s);
+
+    int slice = 0;
+    switch (m_kind)
+    {
+    case ViewKind::Axial:    slice = static_cast<int>(std::lround((z - o[2]) / s[2])); break;
+    case ViewKind::Coronal:  slice = static_cast<int>(std::lround((y - o[1]) / s[1])); break;
+    case ViewKind::Sagittal: slice = static_cast<int>(std::lround((x - o[0]) / s[0])); break;
+    default: break;
+    }
+    slice = std::max(m_impl->viewer->GetSliceMin(), std::min(slice, m_impl->viewer->GetSliceMax()));
+    m_impl->viewer->SetSlice(slice);
+
+    switch (m_kind)   // crosshair lines within this view's slice plane
+    {
+    case ViewKind::Axial:
+        m_impl->chSrcV->SetPoint1(x, b[2], z); m_impl->chSrcV->SetPoint2(x, b[3], z);
+        m_impl->chSrcH->SetPoint1(b[0], y, z); m_impl->chSrcH->SetPoint2(b[1], y, z);
+        break;
+    case ViewKind::Coronal:
+        m_impl->chSrcV->SetPoint1(x, y, b[4]); m_impl->chSrcV->SetPoint2(x, y, b[5]);
+        m_impl->chSrcH->SetPoint1(b[0], y, z); m_impl->chSrcH->SetPoint2(b[1], y, z);
+        break;
+    case ViewKind::Sagittal:
+        m_impl->chSrcV->SetPoint1(x, b[2], z); m_impl->chSrcV->SetPoint2(x, b[3], z);
+        m_impl->chSrcH->SetPoint1(x, y, b[4]); m_impl->chSrcH->SetPoint2(x, y, b[5]);
+        break;
+    default: break;
+    }
+
+    m_impl->chActH->SetVisibility(1);
+    m_impl->chActV->SetVisibility(1);
+    UpdateOverlay();
+    m_impl->viewer->Render();
+}
+
+void CVtkRenderView::ClearCrosshair()
+{
+    if (!m_impl)
+        return;
+    if (m_impl->chActH) m_impl->chActH->SetVisibility(0);
+    if (m_impl->chActV) m_impl->chActV->SetVisibility(0);
+    if (m_impl->viewer) m_impl->viewer->Render();
 }
 
 void CVtkRenderView::ShutdownVtk()

@@ -5,6 +5,7 @@
 class vtkImageData;   // forward-declared; full type only in the .cpp
 class vtkObject;      // for the VTK observer callback signature
 class IViewListener;  // reports measurements up to the MFC UI
+class ICrosshairSink; // reports a picked 3D point for cross-view sync
 
 // A single VTK-backed viewport embedded in an MFC child window.
 //
@@ -27,6 +28,12 @@ public:
 
     // Where completed measurements are reported (right panel).
     void SetListener(IViewListener* listener) { m_listener = listener; }
+
+    // Crosshair sync (2b).
+    void SetCrosshairSink(ICrosshairSink* sink) { m_crosshairSink = sink; }
+    void SetCrosshairMode(bool on);
+    void SetCrosshairWorld(double x, double y, double z); // sync slice + draw crosshair
+    void ClearCrosshair();
 
     // Show a real HU volume, sliced according to this view's ViewKind
     // (Axial=XY, Coronal=XZ, Sagittal=YZ). No-op for the 3D view.
@@ -53,6 +60,7 @@ private:
     std::unique_ptr<Impl> m_impl;
     ViewKind m_kind = ViewKind::Axial;
     IViewListener* m_listener = nullptr;
+    ICrosshairSink* m_crosshairSink = nullptr;
 
     void InitVtk();
     void ShutdownVtk();

@@ -17,3 +17,12 @@ public:
     virtual void OnMeasurementAdded(const MeasurementInfo& m) = 0;
     virtual void OnMeasurementsCleared() = 0;
 };
+
+// A viewport reports a picked 3D world point here so the container can sync the
+// other planar views' slices and crosshairs to that location.
+class ICrosshairSink
+{
+public:
+    virtual ~ICrosshairSink() = default;
+    virtual void OnCrosshairPicked(double x, double y, double z) = 0;
+};

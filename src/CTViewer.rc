@@ -25,6 +25,8 @@ BEGIN
         MENUITEM "&3-Split Layout",                  ID_VIEW_LAYOUT_3
         MENUITEM "&4-Split Layout",                  ID_VIEW_LAYOUT_4
         MENUITEM SEPARATOR
+        MENUITEM "&Crosshair (Sync)",                ID_VIEW_CROSSHAIR
+        MENUITEM SEPARATOR
         MENUITEM "&Patient / Series Panel",          ID_VIEW_PATIENTPANEL
         MENUITEM "&Status Bar",                      ID_VIEW_STATUS_BAR
     END
