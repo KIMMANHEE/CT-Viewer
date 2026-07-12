@@ -12,6 +12,7 @@ public:
     // Called by M1 to populate patient metadata rows.
     void SetPatientField(const CString& key, const CString& value);
     void ClearPatientInfo();
+    void SetSeriesSummary(const CString& text);
 
 protected:
     CListCtrl m_patientInfo;   // 2-column report: field / value

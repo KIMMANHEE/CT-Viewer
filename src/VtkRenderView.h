@@ -2,6 +2,8 @@
 
 #include <memory>
 
+class vtkImageData;   // forward-declared; full type only in the .cpp
+
 // A single VTK-backed viewport embedded in an MFC child window.
 //
 // Embed strategy (기획서 §8.2): we do NOT use the deprecated vtkGUISupportMFC.
@@ -20,6 +22,10 @@ public:
 
     // Create the child window and bring up the VTK pipeline.
     BOOL CreateEmbedded(CWnd* pParent, ViewKind kind, UINT nID);
+
+    // Show a real HU volume, sliced according to this view's ViewKind
+    // (Axial=XY, Coronal=XZ, Sagittal=YZ). No-op for the 3D view.
+    void ShowVolume(vtkImageData* volume, double windowLevel, double windowWidth);
 
     void RenderNow();
 

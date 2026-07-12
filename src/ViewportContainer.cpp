@@ -3,6 +3,17 @@
 #include "Resource.h"
 #include "Theme.h"
 
+// Windows macro / C++ reconciliation before the VTK headers pulled in below.
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+#include "DicomSeriesLoader.h"
+#include <vtkImageData.h>
+#include <vtkSmartPointer.h>
+
 #ifdef _DEBUG
 #define new DEBUG_NEW
 #endif
@@ -29,6 +40,21 @@ CViewportContainer::CViewportContainer() noexcept = default;
 void CViewportContainer::OnDraw(CDC* /*pDC*/)
 {
     // Nothing to draw here — each child CVtkRenderView renders itself.
+}
+
+bool CViewportContainer::LoadDicomDirectory(const CString& directory,
+                                            DicomVolumeMeta& meta, CString& error)
+{
+    vtkSmartPointer<vtkImageData> volume = DicomSeriesLoader::Load(directory, meta, error);
+    if (volume == nullptr)
+        return false;
+
+    // 0=Axial, 1=Sagittal, 2=Coronal share the one volume; 3=3D keeps its placeholder.
+    for (int i = 0; i < 3; ++i)
+        m_views[i].ShowVolume(volume, meta.windowLevel, meta.windowWidth);
+
+    LayoutViews();
+    return true;
 }
 
 int CViewportContainer::OnCreate(LPCREATESTRUCT lpCreateStruct)

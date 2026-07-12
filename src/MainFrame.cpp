@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "MainFrame.h"
+#include "ViewportContainer.h"
+#include "DicomTypes.h"
 #include "Resource.h"
 #include "Theme.h"
 
@@ -13,6 +15,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWndEx)
     ON_WM_CREATE()
     ON_COMMAND(ID_VIEW_PATIENTPANEL, &CMainFrame::OnViewPatientPanel)
     ON_UPDATE_COMMAND_UI(ID_VIEW_PATIENTPANEL, &CMainFrame::OnUpdateViewPatientPanel)
+    ON_COMMAND(ID_FILE_OPEN_DICOM, &CMainFrame::OnFileOpenDicom)
 END_MESSAGE_MAP()
 
 // Status-bar panes (기획서 §5). The first is the stretchy message pane.
@@ -108,4 +111,61 @@ void CMainFrame::OnViewPatientPanel()
 void CMainFrame::OnUpdateViewPatientPanel(CCmdUI* pCmdUI)
 {
     pCmdUI->SetCheck(m_wndLeftPanel.IsVisible());
+}
+
+void CMainFrame::OnFileOpenDicom()
+{
+    CFolderPickerDialog dlg(nullptr, OFN_FILEMUSTEXIST, this);
+    if (dlg.DoModal() != IDOK)
+        return;
+
+    const CString path = dlg.GetPathName();
+
+    CViewportContainer* pView = DYNAMIC_DOWNCAST(CViewportContainer, GetActiveView());
+    if (pView == nullptr)
+    {
+        AfxMessageBox(_T("Viewport is not ready."), MB_ICONWARNING);
+        return;
+    }
+
+    DicomVolumeMeta meta;
+    CString error;
+    BeginWaitCursor();
+    const bool ok = pView->LoadDicomDirectory(path, meta, error);
+    EndWaitCursor();
+
+    if (!ok)
+    {
+        AfxMessageBox(_T("Failed to load DICOM series:\n") + error, MB_ICONERROR);
+        return;
+    }
+
+    // Patient metadata panel (기획서 §7)
+    m_wndLeftPanel.ClearPatientInfo();
+    m_wndLeftPanel.SetPatientField(_T("Name"),      meta.patientName);
+    m_wndLeftPanel.SetPatientField(_T("ID"),        meta.patientId);
+    CString sexAge = meta.sex;
+    if (!meta.age.IsEmpty())
+    {
+        if (!sexAge.IsEmpty()) sexAge += _T(" / ");
+        sexAge += meta.age;
+    }
+    m_wndLeftPanel.SetPatientField(_T("Sex/Age"),   sexAge);
+    m_wndLeftPanel.SetPatientField(_T("StudyDate"), meta.studyDate);
+    m_wndLeftPanel.SetPatientField(_T("Modality"),  meta.modality);
+    m_wndLeftPanel.SetPatientField(_T("Device"),    meta.device);
+
+    CString series;
+    series.Format(_T("%s  (%dx%d, %d slices)"),
+                  meta.seriesDesc.IsEmpty() ? _T("Series") : meta.seriesDesc.GetString(),
+                  meta.width, meta.height, meta.slices);
+    m_wndLeftPanel.SetSeriesSummary(series);
+
+    // Reflect the initial window level/width in the status bar.
+    CString wlww;
+    wlww.Format(_T("WL:%d WW:%d"), static_cast<int>(meta.windowLevel),
+                static_cast<int>(meta.windowWidth));
+    const int idx = m_wndStatusBar.CommandToIndex(ID_INDICATOR_WLWW);
+    if (idx >= 0)
+        m_wndStatusBar.SetPaneText(idx, wlww);
 }

@@ -66,6 +66,7 @@ set(APP_SOURCES
   src/ViewportContainer.cpp
   src/VtkRenderView.cpp
   src/LeftPanel.cpp
+  src/DicomSeriesLoader.cpp
   src/CTViewer.rc
 )
 
@@ -81,6 +82,8 @@ set(APP_HEADERS
   src/ViewportContainer.h
   src/VtkRenderView.h
   src/LeftPanel.h
+  src/DicomSeriesLoader.h
+  src/DicomTypes.h
 )
 
 add_executable(CTViewer WIN32 ${APP_SOURCES} ${APP_HEADERS})
