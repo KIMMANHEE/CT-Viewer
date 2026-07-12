@@ -93,8 +93,11 @@ target_include_directories(CTViewer PRIVATE
 # Precompiled header (matches the classic MFC pch.h/pch.cpp pair).
 target_precompile_headers(CTViewer PRIVATE src/pch.h)
 
+# Link DCMTK via its imported target: it carries full library paths and include
+# dirs. The legacy ${DCMTK_LIBRARIES} lists bare names (ofstd, oflog, ...) with
+# no directory, so the linker fails with LNK1104: cannot open 'ofstd.lib'.
 target_link_libraries(CTViewer PRIVATE
-  ${DCMTK_LIBRARIES}
+  DCMTK::DCMTK
   ${VTK_LIBRARIES}
 )
 
