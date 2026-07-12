@@ -44,5 +44,7 @@ private:
 
     void InitVtk();
     void ShutdownVtk();
+    void UpdateOverlay();   // refresh corner annotations from current viewer state
+    static void OnVtkEvent(vtkObject* caller, unsigned long eid, void* clientData, void* callData);
     static const char* KindLabel(ViewKind kind);
 };

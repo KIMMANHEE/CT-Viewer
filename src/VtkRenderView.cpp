@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include <vtkSmartPointer.h>
 #include <vtkNew.h>
@@ -23,6 +24,8 @@
 #include <vtkCornerAnnotation.h>
 #include <vtkTextProperty.h>
 #include <vtkInteractorStyleImage.h>
+#include <vtkCallbackCommand.h>
+#include <vtkCommand.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -38,6 +41,9 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkImageViewer2>            viewer;
     vtkSmartPointer<vtkCornerAnnotation>        annotation;
     vtkSmartPointer<vtkImageData>               image;
+    vtkSmartPointer<vtkCallbackCommand>         wheelCmd;     // wheel -> slice scroll
+    vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
+    bool hasVolume = false;
 };
 
 // Build a synthetic 256x256 grayscale slice so M0 proves the image pipeline
@@ -145,8 +151,71 @@ void CVtkRenderView::InitVtk()
     m_impl->annotation->GetTextProperty()->SetFontSize(14);
     m_impl->viewer->GetRenderer()->AddViewProp(m_impl->annotation);
 
+    // Interaction observers (M2). vtkInteractorStyleImage already gives
+    // left-drag WL/WW, right-drag zoom, middle-drag pan; we add wheel->slice
+    // scroll and refresh the corner overlay on any interaction.
+    m_impl->wheelCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+    m_impl->wheelCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+    m_impl->wheelCmd->SetClientData(this);
+    m_impl->wheelCmd->SetAbortFlagOnExecute(1);   // suppress the default wheel zoom
+    m_impl->interactor->AddObserver(vtkCommand::MouseWheelForwardEvent,  m_impl->wheelCmd, 1.0);
+    m_impl->interactor->AddObserver(vtkCommand::MouseWheelBackwardEvent, m_impl->wheelCmd, 1.0);
+
+    m_impl->interactCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+    m_impl->interactCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+    m_impl->interactCmd->SetClientData(this);
+    m_impl->interactor->AddObserver(vtkCommand::InteractionEvent, m_impl->interactCmd);
+
     m_impl->interactor->Initialize();
+    UpdateOverlay();
     m_impl->viewer->Render();
+}
+
+void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
+                                void* clientData, void* /*callData*/)
+{
+    auto* self = static_cast<CVtkRenderView*>(clientData);
+    if (self == nullptr || !self->m_impl || !self->m_impl->viewer)
+        return;
+    auto* v = self->m_impl->viewer;
+
+    if (eid == vtkCommand::MouseWheelForwardEvent)
+    {
+        const int s = v->GetSlice();
+        if (s < v->GetSliceMax()) v->SetSlice(s + 1);
+    }
+    else if (eid == vtkCommand::MouseWheelBackwardEvent)
+    {
+        const int s = v->GetSlice();
+        if (s > v->GetSliceMin()) v->SetSlice(s - 1);
+    }
+
+    self->UpdateOverlay();
+    v->Render();
+}
+
+void CVtkRenderView::UpdateOverlay()
+{
+    if (!m_impl || !m_impl->viewer || !m_impl->annotation)
+        return;
+    auto* v = m_impl->viewer;
+
+    // Upper-left: view name.
+    m_impl->annotation->SetText(2, KindLabel(m_kind));
+
+    if (!m_impl->hasVolume)
+        return;   // placeholder: only the label is meaningful
+
+    char buf[128];
+
+    // Lower-left: window level / width.
+    std::snprintf(buf, sizeof(buf), "WL: %.0f  WW: %.0f", v->GetColorLevel(), v->GetColorWindow());
+    m_impl->annotation->SetText(0, buf);
+
+    // Lower-right: slice number (1-based).
+    const int smin = v->GetSliceMin(), smax = v->GetSliceMax();
+    std::snprintf(buf, sizeof(buf), "Im %d/%d", v->GetSlice() - smin + 1, smax - smin + 1);
+    m_impl->annotation->SetText(1, buf);
 }
 
 void CVtkRenderView::ShutdownVtk()
@@ -205,7 +274,8 @@ void CVtkRenderView::ShowVolume(vtkImageData* volume, double windowLevel, double
     m_impl->viewer->SetColorLevel(windowLevel);
     m_impl->viewer->SetColorWindow(windowWidth);
 
-    m_impl->annotation->SetText(2 /* upper-left */, KindLabel(m_kind));
+    m_impl->hasVolume = true;
+    UpdateOverlay();
     m_impl->viewer->GetRenderer()->ResetCamera();
     m_impl->viewer->Render();
 }
