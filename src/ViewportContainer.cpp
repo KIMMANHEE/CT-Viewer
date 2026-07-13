@@ -11,6 +11,7 @@
 #undef max
 #endif
 #include "DicomSeriesLoader.h"
+#include "ViewEvents.h"
 #include <vtkImageData.h>
 #include <vtkSmartPointer.h>
 
@@ -32,6 +33,8 @@ BEGIN_MESSAGE_MAP(CViewportContainer, CView)
     ON_COMMAND(ID_MEASURE_HU, &CViewportContainer::OnMeasureHu)
     ON_UPDATE_COMMAND_UI(ID_MEASURE_HU, &CViewportContainer::OnUpdateMeasureHu)
     ON_COMMAND(ID_MEASURE_CLEAR, &CViewportContainer::OnMeasureClear)
+    ON_COMMAND(ID_VIEW_CROSSHAIR, &CViewportContainer::OnViewCrosshair)
+    ON_UPDATE_COMMAND_UI(ID_VIEW_CROSSHAIR, &CViewportContainer::OnUpdateViewCrosshair)
 END_MESSAGE_MAP()
 
 namespace {
@@ -61,6 +64,13 @@ bool CViewportContainer::LoadDicomDirectory(const CString& directory,
     return true;
 }
 
+void CViewportContainer::SetViewListener(IViewListener* listener)
+{
+    m_listener = listener;
+    for (auto& view : m_views)
+        view.SetListener(listener);
+}
+
 int CViewportContainer::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
     if (CView::OnCreate(lpCreateStruct) == -1)
@@ -79,6 +89,7 @@ int CViewportContainer::OnCreate(LPCREATESTRUCT lpCreateStruct)
             TRACE1("Failed to create VTK viewport %d\n", i);
             return -1;
         }
+        m_views[i].SetCrosshairSink(this);
     }
     return 0;
 }
@@ -156,20 +167,26 @@ void CViewportContainer::OnUpdateViewLayout4(CCmdUI* pCmdUI)
 
 void CViewportContainer::OnMeasureLength()
 {
-    // Distance and HU probe are mutually exclusive (both use the left button).
-    if (m_huMode)
+    // Length, HU probe and crosshair all use the left button — only one at a time.
+    m_huMode = false;
+    m_crosshairMode = false;
+    for (int i = 0; i < 3; ++i)
     {
-        m_huMode = false;
-        for (int i = 0; i < 3; ++i)
-            m_views[i].SetHuProbeMode(false);
+        m_views[i].SetHuProbeMode(false);
+        m_views[i].SetCrosshairMode(false);
+        m_views[i].AddDistanceMeasurement();   // arm a new line in each planar view
     }
-    for (int i = 0; i < 3; ++i)   // arm a new line in each planar view
-        m_views[i].AddDistanceMeasurement();
 }
 
 void CViewportContainer::OnMeasureHu()
 {
     m_huMode = !m_huMode;
+    if (m_huMode && m_crosshairMode)   // exclusive with crosshair
+    {
+        m_crosshairMode = false;
+        for (int i = 0; i < 3; ++i)
+            m_views[i].SetCrosshairMode(false);
+    }
     for (int i = 0; i < 3; ++i)   // planar views only
         m_views[i].SetHuProbeMode(m_huMode);
 }
@@ -187,4 +204,30 @@ void CViewportContainer::OnMeasureClear()
         m_views[i].SetHuProbeMode(false);
         m_views[i].ClearMeasurements();
     }
+    if (m_listener)
+        m_listener->OnMeasurementsCleared();
+}
+
+void CViewportContainer::OnViewCrosshair()
+{
+    m_crosshairMode = !m_crosshairMode;
+    if (m_crosshairMode && m_huMode)   // crosshair and HU probe are exclusive
+    {
+        m_huMode = false;
+        for (int i = 0; i < 3; ++i)
+            m_views[i].SetHuProbeMode(false);
+    }
+    for (int i = 0; i < 3; ++i)
+        m_views[i].SetCrosshairMode(m_crosshairMode);
+}
+
+void CViewportContainer::OnUpdateViewCrosshair(CCmdUI* pCmdUI)
+{
+    pCmdUI->SetCheck(m_crosshairMode);
+}
+
+void CViewportContainer::OnCrosshairPicked(double x, double y, double z)
+{
+    for (int i = 0; i < 3; ++i)   // sync all planar views to the picked point
+        m_views[i].SetCrosshairWorld(x, y, z);
 }
