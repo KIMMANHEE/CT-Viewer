@@ -32,6 +32,7 @@
 #include <vtkCallbackCommand.h>
 #include <vtkCommand.h>
 #include <vtkCellPicker.h>
+#include <vtkWorldPointPicker.h>
 #include <vtkDistanceWidget.h>
 #include <vtkDistanceRepresentation2D.h>
 #include <vtkAxisActor2D.h>
@@ -69,7 +70,8 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkCallbackCommand>         wheelCmd;     // wheel -> slice scroll
     vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
     vtkSmartPointer<vtkCallbackCommand>         clickCmd;     // left-click -> HU probe
-    vtkSmartPointer<vtkCellPicker>              picker;
+    vtkSmartPointer<vtkCellPicker>              picker;       // HU probe (needs a voxel)
+    vtkSmartPointer<vtkWorldPointPicker>        worldPicker;  // crosshair (any point)
     std::vector<std::unique_ptr<DistanceEntry>> distances;
 
     // Crosshair (2b): two in-plane lines + a left-click observer.
@@ -226,6 +228,7 @@ void CVtkRenderView::InitVtk()
     }
 
     m_impl->picker = vtkSmartPointer<vtkCellPicker>::New();
+    m_impl->worldPicker = vtkSmartPointer<vtkWorldPointPicker>::New();
 
     // Crosshair line actors (hidden until a point is picked).
     auto makeCrosshairLine = [this]() {
@@ -289,18 +292,16 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
             }
         }
         else if (self->m_impl->crosshairMode && self->m_impl->image &&
-                 self->m_impl->picker && self->m_crosshairSink)
+                 self->m_impl->worldPicker && self->m_crosshairSink)
         {
-            // Crosshair localize (2b): report the picked world point; the
-            // container syncs every planar view to it.
+            // Crosshair localize (2b): a world-point picker projects the click
+            // onto the slice plane, so it works anywhere in the viewport (not
+            // only on top of the image pixels).
             const int* ep = self->m_impl->interactor->GetEventPosition();
-            self->m_impl->picker->Pick(ep[0], ep[1], 0, v->GetRenderer());
-            if (self->m_impl->picker->GetCellId() >= 0)
-            {
-                double wp[3] = { 0, 0, 0 };
-                self->m_impl->picker->GetPickPosition(wp);
-                self->m_crosshairSink->OnCrosshairPicked(wp[0], wp[1], wp[2]);
-            }
+            self->m_impl->worldPicker->Pick(ep[0], ep[1], 0, v->GetRenderer());
+            double wp[3] = { 0, 0, 0 };
+            self->m_impl->worldPicker->GetPickPosition(wp);
+            self->m_crosshairSink->OnCrosshairPicked(wp[0], wp[1], wp[2]);
         }
         return;
     }
