@@ -123,6 +123,34 @@ void CMainFrame::OnMeasurementsCleared()
     m_wndMeasurePanel.Clear();
 }
 
+void CMainFrame::OnCursorReadout(const CursorReadout& r)
+{
+    auto setPane = [this](UINT id, const CString& text) {
+        const int idx = m_wndStatusBar.CommandToIndex(id);
+        if (idx >= 0)
+            m_wndStatusBar.SetPaneText(idx, text);
+    };
+
+    CString pos, hu, zoom, wlww;
+    if (r.valid)
+    {
+        pos.Format(_T("X:%d Y:%d"), r.ix, r.iy);
+        hu.Format(_T("HU:%.0f"), r.hu);
+    }
+    else
+    {
+        pos = _T("X:--- Y:---");
+        hu = _T("HU:----");
+    }
+    zoom.Format(_T("Zoom:%.0f%%"), r.zoomPercent);
+    wlww.Format(_T("WL:%.0f WW:%.0f"), r.wl, r.ww);
+
+    setPane(ID_INDICATOR_POS, pos);
+    setPane(ID_INDICATOR_HU, hu);
+    setPane(ID_INDICATOR_ZOOM, zoom);
+    setPane(ID_INDICATOR_WLWW, wlww);
+}
+
 void CMainFrame::OnViewPatientPanel()
 {
     m_wndLeftPanel.ShowPane(!m_wndLeftPanel.IsVisible(), FALSE, FALSE);

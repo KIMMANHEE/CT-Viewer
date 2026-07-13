@@ -19,6 +19,7 @@ public:
     // IViewListener
     void OnMeasurementAdded(const MeasurementInfo& m) override;
     void OnMeasurementsCleared() override;
+    void OnCursorReadout(const CursorReadout& r) override;
 
 protected:
     CMFCMenuBar   m_wndMenuBar;

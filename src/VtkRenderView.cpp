@@ -70,7 +70,9 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkImageData>               image;
     vtkSmartPointer<vtkCallbackCommand>         wheelCmd;     // wheel -> slice scroll
     vtkSmartPointer<vtkCallbackCommand>         interactCmd;  // WL/WW, zoom -> overlay
+    vtkSmartPointer<vtkCallbackCommand>         moveCmd;      // mouse move -> status readout
     vtkSmartPointer<vtkCallbackCommand>         clickCmd;     // left-click -> HU probe
+    double refParallelScale = 0.0;                            // 100% zoom reference
     vtkSmartPointer<vtkCellPicker>              picker;       // HU probe (needs a voxel)
     vtkSmartPointer<vtkWorldPointPicker>        worldPicker;  // crosshair (any point)
     std::vector<std::unique_ptr<DistanceEntry>> distances;
@@ -206,6 +208,12 @@ void CVtkRenderView::InitVtk()
     m_impl->interactCmd->SetClientData(this);
     m_impl->interactor->AddObserver(vtkCommand::InteractionEvent, m_impl->interactCmd);
 
+    // Mouse move -> live status-bar readout (position / HU / zoom / WL·WW).
+    m_impl->moveCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+    m_impl->moveCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+    m_impl->moveCmd->SetClientData(this);
+    m_impl->interactor->AddObserver(vtkCommand::MouseMoveEvent, m_impl->moveCmd);
+
     // Centered WL/WW HUD popup, shown only while the user drags to window/level
     // (mockup state 2a).
     m_impl->hud = vtkSmartPointer<vtkTextActor>::New();
@@ -263,6 +271,37 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
     if (self == nullptr || !self->m_impl || !self->m_impl->viewer)
         return;
     auto* v = self->m_impl->viewer.Get();
+
+    if (eid == vtkCommand::MouseMoveEvent)
+    {
+        if (self->m_impl->hasVolume && self->m_listener)
+        {
+            CursorReadout r;
+            r.wl = v->GetColorLevel();
+            r.ww = v->GetColorWindow();
+            if (auto* cam = v->GetRenderer()->GetActiveCamera())
+            {
+                const double ps = cam->GetParallelScale();
+                r.zoomPercent = (self->m_impl->refParallelScale > 0.0 && ps > 0.0)
+                    ? (self->m_impl->refParallelScale / ps * 100.0) : 100.0;
+            }
+            const int* ep = self->m_impl->interactor->GetEventPosition();
+            if (self->m_impl->picker && self->m_impl->image)
+            {
+                self->m_impl->picker->Pick(ep[0], ep[1], 0, v->GetRenderer());
+                if (self->m_impl->picker->GetCellId() >= 0)
+                {
+                    int ijk[3] = { 0, 0, 0 };
+                    self->m_impl->picker->GetPointIJK(ijk);
+                    r.ix = ijk[0]; r.iy = ijk[1]; r.iz = ijk[2];
+                    r.hu = self->m_impl->image->GetScalarComponentAsDouble(ijk[0], ijk[1], ijk[2], 0);
+                    r.valid = true;
+                }
+            }
+            self->m_listener->OnCursorReadout(r);
+        }
+        return;
+    }
 
     if (eid == vtkCommand::LeftButtonPressEvent)
     {
@@ -615,6 +654,8 @@ void CVtkRenderView::ShowVolume(vtkImageData* volume, double windowLevel, double
     m_impl->hasVolume = true;
     UpdateOverlay();
     m_impl->viewer->GetRenderer()->ResetCamera();
+    if (auto* cam = m_impl->viewer->GetRenderer()->GetActiveCamera())
+        m_impl->refParallelScale = cam->GetParallelScale();   // this fit == 100% zoom
     m_impl->viewer->Render();
 }
 
