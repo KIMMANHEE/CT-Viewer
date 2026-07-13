@@ -41,6 +41,7 @@
 #include <vtkPolyDataMapper.h>
 #include <vtkActor.h>
 #include <vtkProperty.h>
+#include <vtkCamera.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -500,30 +501,42 @@ void CVtkRenderView::SetCrosshairWorld(double x, double y, double z)
     m_impl->image->GetOrigin(o);
     m_impl->image->GetSpacing(s);
 
-    int slice = 0;
+    int slice = 0, ax = 2;   // ax = out-of-plane axis for this view
     switch (m_kind)
     {
-    case ViewKind::Axial:    slice = static_cast<int>(std::lround((z - o[2]) / s[2])); break;
-    case ViewKind::Coronal:  slice = static_cast<int>(std::lround((y - o[1]) / s[1])); break;
-    case ViewKind::Sagittal: slice = static_cast<int>(std::lround((x - o[0]) / s[0])); break;
+    case ViewKind::Axial:    ax = 2; slice = static_cast<int>(std::lround((z - o[2]) / s[2])); break;
+    case ViewKind::Coronal:  ax = 1; slice = static_cast<int>(std::lround((y - o[1]) / s[1])); break;
+    case ViewKind::Sagittal: ax = 0; slice = static_cast<int>(std::lround((x - o[0]) / s[0])); break;
     default: break;
     }
     slice = std::max(m_impl->viewer->GetSliceMin(), std::min(slice, m_impl->viewer->GetSliceMax()));
     m_impl->viewer->SetSlice(slice);
 
+    // Nudge the crosshair off the slice plane toward the camera so it is never
+    // occluded by / z-fighting with the image. Parallel projection means this
+    // does not change the on-screen position at all.
+    double camPos[3] = { 0, 0, 0 };
+    if (auto* cam = m_impl->viewer->GetRenderer()->GetActiveCamera())
+        cam->GetPosition(camPos);
+    const double plane = (ax == 2) ? z : (ax == 1) ? y : x;
+    const double off = ((camPos[ax] >= plane) ? 1.0 : -1.0) * (s[ax] * 2.0 + 1.0);
+    const double xc = (ax == 0) ? x + off : x;
+    const double yc = (ax == 1) ? y + off : y;
+    const double zc = (ax == 2) ? z + off : z;
+
     switch (m_kind)   // crosshair lines within this view's slice plane
     {
     case ViewKind::Axial:
-        m_impl->chSrcV->SetPoint1(x, b[2], z); m_impl->chSrcV->SetPoint2(x, b[3], z);
-        m_impl->chSrcH->SetPoint1(b[0], y, z); m_impl->chSrcH->SetPoint2(b[1], y, z);
+        m_impl->chSrcV->SetPoint1(xc, b[2], zc); m_impl->chSrcV->SetPoint2(xc, b[3], zc);
+        m_impl->chSrcH->SetPoint1(b[0], yc, zc); m_impl->chSrcH->SetPoint2(b[1], yc, zc);
         break;
     case ViewKind::Coronal:
-        m_impl->chSrcV->SetPoint1(x, y, b[4]); m_impl->chSrcV->SetPoint2(x, y, b[5]);
-        m_impl->chSrcH->SetPoint1(b[0], y, z); m_impl->chSrcH->SetPoint2(b[1], y, z);
+        m_impl->chSrcV->SetPoint1(xc, yc, b[4]); m_impl->chSrcV->SetPoint2(xc, yc, b[5]);
+        m_impl->chSrcH->SetPoint1(b[0], yc, zc); m_impl->chSrcH->SetPoint2(b[1], yc, zc);
         break;
     case ViewKind::Sagittal:
-        m_impl->chSrcV->SetPoint1(x, b[2], z); m_impl->chSrcV->SetPoint2(x, b[3], z);
-        m_impl->chSrcH->SetPoint1(x, y, b[4]); m_impl->chSrcH->SetPoint2(x, y, b[5]);
+        m_impl->chSrcV->SetPoint1(xc, b[2], zc); m_impl->chSrcV->SetPoint2(xc, b[3], zc);
+        m_impl->chSrcH->SetPoint1(xc, yc, b[4]); m_impl->chSrcH->SetPoint2(xc, yc, b[5]);
         break;
     default: break;
     }
