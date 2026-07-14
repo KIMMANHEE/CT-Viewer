@@ -23,6 +23,7 @@ public:
 
 protected:
     CMFCMenuBar   m_wndMenuBar;
+    CMFCToolBar   m_wndToolBar;
     CMFCStatusBar m_wndStatusBar;
     CLeftPanel    m_wndLeftPanel;
     CMeasurePanel m_wndMeasurePanel;
