@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -253,15 +255,10 @@ bool ReadMultiframe(DcmDataset* ds, int nframes, int rows, int cols,
 
 } // namespace
 
-vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
-                                                      DicomVolumeMeta& meta,
-                                                      CString& error)
+void DicomSeriesLoader::ScanDirectory(const CString& directory, std::vector<SeriesEntry>& out)
 {
-    EnsureCodecs();   // so compressed (JPEG/RLE) pixel data can be decoded
-
-    std::vector<SliceData> slices;
-    int refRows = 0, refCols = 0;
-    bool metaRead = false;
+    out.clear();
+    std::map<std::string, size_t> uidToIndex;
 
     CFileFind finder;
     BOOL more = finder.FindFile(directory + _T("\\*.*"));
@@ -271,7 +268,81 @@ vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
         if (finder.IsDirectory() || finder.IsDots())
             continue;
 
-        const CStringA pathA(finder.GetFilePath());
+        const CString path = finder.GetFilePath();
+        const CStringA pathA(path);
+        DcmFileFormat ff;
+        // Read metadata only (stop before pixel data) for a fast scan.
+        if (ff.loadFileUntilTag(pathA.GetString(), EXS_Unknown, EGL_noChange,
+                                DCM_MaxReadLength, DCM_PixelData).bad())
+            continue;
+
+        DcmDataset* ds = ff.getDataset();
+        Uint16 r = 0, c = 0;
+        if (ds->findAndGetUint16(DCM_Rows, r).bad() || ds->findAndGetUint16(DCM_Columns, c).bad())
+            continue;   // not an image
+
+        OFString uid;
+        ds->findAndGetOFString(DCM_SeriesInstanceUID, uid);
+        const std::string key = uid.c_str();
+
+        size_t idx;
+        auto it = uidToIndex.find(key);
+        if (it == uidToIndex.end())
+        {
+            SeriesEntry e;
+            e.seriesUID = ToCString(uid);
+            OFString s;
+            if (ds->findAndGetOFString(DCM_SeriesDescription, s).good()) e.description = ToCString(s);
+            if (ds->findAndGetOFString(DCM_Modality, s).good())          e.modality    = ToCString(s);
+            e.rows = r;
+            e.cols = c;
+            idx = out.size();
+            out.push_back(std::move(e));
+            uidToIndex[key] = idx;
+        }
+        else
+        {
+            idx = it->second;
+        }
+
+        out[idx].files.push_back(path);
+        Sint32 nf = 1;
+        ds->findAndGetSint32(DCM_NumberOfFrames, nf);
+        out[idx].imageCount += (nf > 1 ? nf : 1);
+    }
+}
+
+vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
+                                                      DicomVolumeMeta& meta,
+                                                      CString& error)
+{
+    std::vector<SeriesEntry> series;
+    ScanDirectory(directory, series);
+    if (series.empty())
+    {
+        error = _T("No readable DICOM series found in the selected directory.");
+        return nullptr;
+    }
+    // Default to the largest series (most images).
+    size_t best = 0;
+    for (size_t i = 1; i < series.size(); ++i)
+        if (series[i].imageCount > series[best].imageCount) best = i;
+    return LoadSeries(series[best].files, meta, error);
+}
+
+vtkSmartPointer<vtkImageData> DicomSeriesLoader::LoadSeries(const std::vector<CString>& files,
+                                                           DicomVolumeMeta& meta,
+                                                           CString& error)
+{
+    EnsureCodecs();   // so compressed (JPEG/RLE) pixel data can be decoded
+
+    std::vector<SliceData> slices;
+    int refRows = 0, refCols = 0;
+    bool metaRead = false;
+
+    for (const CString& path : files)
+    {
+        const CStringA pathA(path);
         DcmFileFormat ff;
         if (ff.loadFile(pathA.GetString()).bad())
             continue;
@@ -297,7 +368,6 @@ vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
 
         if (nframes > 1)
         {
-            // Enhanced multiframe: this one file provides many slices.
             if (r == refRows && c == refCols)
                 ReadMultiframe(ds, nframes, r, c, slices);
         }
@@ -311,7 +381,7 @@ vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
 
     if (slices.empty())
     {
-        error = _T("No readable DICOM slices found in the selected directory.");
+        error = _T("No readable DICOM slices found in the selected series.");
         return nullptr;
     }
 

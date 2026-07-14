@@ -12,6 +12,7 @@ IMPLEMENT_DYNAMIC(CLeftPanel, CDockablePane)
 BEGIN_MESSAGE_MAP(CLeftPanel, CDockablePane)
     ON_WM_CREATE()
     ON_WM_SIZE()
+    ON_NOTIFY(NM_CLICK, IDC_SERIES_LIST, &CLeftPanel::OnSeriesClick)
 END_MESSAGE_MAP()
 
 int CLeftPanel::OnCreate(LPCREATESTRUCT lpCreateStruct)
@@ -112,4 +113,37 @@ void CLeftPanel::SetSeriesSummary(const CString& text)
 {
     m_seriesList.DeleteAllItems();
     m_seriesList.InsertItem(0, text);
+}
+
+void CLeftPanel::SetSeriesList(const std::vector<SeriesEntry>& series, int selected)
+{
+    m_seriesList.DeleteAllItems();
+    for (size_t i = 0; i < series.size(); ++i)
+    {
+        const SeriesEntry& e = series[i];
+        CString desc = e.description.IsEmpty() ? _T("(series)") : e.description;
+        if (!e.modality.IsEmpty())
+            desc = e.modality + _T(" ") + desc;
+
+        CString label;
+        label.Format(_T("%s  %dx%d  %d imgs"), desc.GetString(), e.cols, e.rows, e.imageCount);
+        m_seriesList.InsertItem(static_cast<int>(i), label);
+    }
+    if (selected >= 0 && selected < static_cast<int>(series.size()))
+    {
+        m_seriesList.SetItemState(selected, LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+        m_seriesList.EnsureVisible(selected, FALSE);
+    }
+}
+
+void CLeftPanel::OnSeriesClick(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    const NMITEMACTIVATE* nm = reinterpret_cast<NMITEMACTIVATE*>(pNMHDR);
+    if (nm->iItem >= 0)
+    {
+        if (CFrameWnd* frame = GetParentFrame())
+            frame->PostMessage(WM_APP_SERIES_SELECTED, static_cast<WPARAM>(nm->iItem), 0);
+    }
+    *pResult = 0;
 }

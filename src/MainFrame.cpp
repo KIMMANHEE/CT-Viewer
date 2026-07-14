@@ -16,6 +16,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWndEx)
     ON_COMMAND(ID_VIEW_PATIENTPANEL, &CMainFrame::OnViewPatientPanel)
     ON_UPDATE_COMMAND_UI(ID_VIEW_PATIENTPANEL, &CMainFrame::OnUpdateViewPatientPanel)
     ON_COMMAND(ID_FILE_OPEN_DICOM, &CMainFrame::OnFileOpenDicom)
+    ON_MESSAGE(WM_APP_SERIES_SELECTED, &CMainFrame::OnSeriesSelected)
 END_MESSAGE_MAP()
 
 // Status-bar panes (기획서 §5). The first is the stretchy message pane.
@@ -216,10 +217,12 @@ void CMainFrame::OnFileOpenDicom()
     }
     pView->SetViewListener(this);   // measurements now flow to the right panel
 
+    std::vector<SeriesEntry> series;
+    int selected = 0;
     DicomVolumeMeta meta;
     CString error;
     BeginWaitCursor();
-    const bool ok = pView->LoadDicomDirectory(path, meta, error);
+    const bool ok = pView->OpenDirectory(path, series, selected, meta, error);
     EndWaitCursor();
 
     if (!ok)
@@ -228,7 +231,12 @@ void CMainFrame::OnFileOpenDicom()
         return;
     }
 
-    // Patient metadata panel (기획서 §7)
+    m_wndLeftPanel.SetSeriesList(series, selected);   // click another to switch
+    UpdatePatientPanel(meta);
+}
+
+void CMainFrame::UpdatePatientPanel(const DicomVolumeMeta& meta)
+{
     m_wndLeftPanel.ClearPatientInfo();
     m_wndLeftPanel.SetPatientField(_T("Name"),      meta.patientName);
     m_wndLeftPanel.SetPatientField(_T("ID"),        meta.patientId);
@@ -243,17 +251,29 @@ void CMainFrame::OnFileOpenDicom()
     m_wndLeftPanel.SetPatientField(_T("Modality"),  meta.modality);
     m_wndLeftPanel.SetPatientField(_T("Device"),    meta.device);
 
-    CString series;
-    series.Format(_T("%s  (%dx%d, %d slices)"),
-                  meta.seriesDesc.IsEmpty() ? _T("Series") : meta.seriesDesc.GetString(),
-                  meta.width, meta.height, meta.slices);
-    m_wndLeftPanel.SetSeriesSummary(series);
-
-    // Reflect the initial window level/width in the status bar.
     CString wlww;
     wlww.Format(_T("WL:%d WW:%d"), static_cast<int>(meta.windowLevel),
                 static_cast<int>(meta.windowWidth));
     const int idx = m_wndStatusBar.CommandToIndex(ID_INDICATOR_WLWW);
     if (idx >= 0)
         m_wndStatusBar.SetPaneText(idx, wlww);
+}
+
+LRESULT CMainFrame::OnSeriesSelected(WPARAM wParam, LPARAM /*lParam*/)
+{
+    CViewportContainer* pView = DYNAMIC_DOWNCAST(CViewportContainer, GetActiveView());
+    if (pView == nullptr)
+        return 0;
+
+    DicomVolumeMeta meta;
+    CString error;
+    BeginWaitCursor();
+    const bool ok = pView->LoadSeriesIndex(static_cast<int>(wParam), meta, error);
+    EndWaitCursor();
+
+    if (ok)
+        UpdatePatientPanel(meta);
+    else
+        AfxMessageBox(_T("Failed to load series:\n") + error, MB_ICONERROR);
+    return 0;
 }
