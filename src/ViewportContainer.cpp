@@ -56,9 +56,11 @@ bool CViewportContainer::LoadDicomDirectory(const CString& directory,
     if (volume == nullptr)
         return false;
 
-    // 0=Axial, 1=Sagittal, 2=Coronal share the one volume; 3=3D keeps its placeholder.
+    // 0=Axial, 1=Sagittal, 2=Coronal share the one volume as 2D planes.
     for (int i = 0; i < 3; ++i)
         m_views[i].ShowVolume(volume, meta.windowLevel, meta.windowWidth);
+    // 3=3D volume rendering of the same volume.
+    m_views[3].ShowVolumeRendering(volume);
 
     LayoutViews();
     return true;

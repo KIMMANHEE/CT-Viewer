@@ -42,6 +42,12 @@
 #include <vtkActor.h>
 #include <vtkProperty.h>
 #include <vtkCamera.h>
+#include <vtkSmartVolumeMapper.h>
+#include <vtkVolume.h>
+#include <vtkVolumeProperty.h>
+#include <vtkColorTransferFunction.h>
+#include <vtkPiecewiseFunction.h>
+#include <vtkInteractorStyleTrackballCamera.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -81,6 +87,11 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkCallbackCommand>         crosshairCmd;
     vtkSmartPointer<vtkLineSource>              chSrcH, chSrcV;
     vtkSmartPointer<vtkActor>                   chActH, chActV;
+
+    // 3D volume rendering (Volume3D view only).
+    vtkSmartPointer<vtkRenderer>                volRenderer;
+    vtkSmartPointer<vtkSmartVolumeMapper>       volMapper;
+    vtkSmartPointer<vtkVolume>                  volume3d;
     unsigned long huObserverTag = 0;
     unsigned long crosshairTag = 0;
     bool hasVolume = false;
@@ -193,26 +204,31 @@ void CVtkRenderView::InitVtk()
     m_impl->annotation->GetTextProperty()->SetFontSize(14);
     m_impl->viewer->GetRenderer()->AddViewProp(m_impl->annotation);
 
-    // Interaction observers (M2). vtkInteractorStyleImage already gives
-    // left-drag WL/WW, right-drag zoom, middle-drag pan; we add wheel->slice
-    // scroll and refresh the corner overlay on any interaction.
-    m_impl->wheelCmd = vtkSmartPointer<vtkCallbackCommand>::New();
-    m_impl->wheelCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
-    m_impl->wheelCmd->SetClientData(this);
-    m_impl->wheelCmd->SetAbortFlagOnExecute(1);   // suppress the default wheel zoom
-    m_impl->interactor->AddObserver(vtkCommand::MouseWheelForwardEvent,  m_impl->wheelCmd, 1.0);
-    m_impl->interactor->AddObserver(vtkCommand::MouseWheelBackwardEvent, m_impl->wheelCmd, 1.0);
+    // Interaction observers (M2) — only for the 2D planar views. The 3D view
+    // uses a trackball camera (see ShowVolumeRendering) and none of these apply.
+    if (m_kind != ViewKind::Volume3D)
+    {
+        // vtkInteractorStyleImage already gives left-drag WL/WW, right-drag
+        // zoom, middle-drag pan; we add wheel->slice scroll and refresh the
+        // corner overlay on any interaction.
+        m_impl->wheelCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+        m_impl->wheelCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+        m_impl->wheelCmd->SetClientData(this);
+        m_impl->wheelCmd->SetAbortFlagOnExecute(1);   // suppress the default wheel zoom
+        m_impl->interactor->AddObserver(vtkCommand::MouseWheelForwardEvent,  m_impl->wheelCmd, 1.0);
+        m_impl->interactor->AddObserver(vtkCommand::MouseWheelBackwardEvent, m_impl->wheelCmd, 1.0);
 
-    m_impl->interactCmd = vtkSmartPointer<vtkCallbackCommand>::New();
-    m_impl->interactCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
-    m_impl->interactCmd->SetClientData(this);
-    m_impl->interactor->AddObserver(vtkCommand::InteractionEvent, m_impl->interactCmd);
+        m_impl->interactCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+        m_impl->interactCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+        m_impl->interactCmd->SetClientData(this);
+        m_impl->interactor->AddObserver(vtkCommand::InteractionEvent, m_impl->interactCmd);
 
-    // Mouse move -> live status-bar readout (position / HU / zoom / WL·WW).
-    m_impl->moveCmd = vtkSmartPointer<vtkCallbackCommand>::New();
-    m_impl->moveCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
-    m_impl->moveCmd->SetClientData(this);
-    m_impl->interactor->AddObserver(vtkCommand::MouseMoveEvent, m_impl->moveCmd);
+        // Mouse move -> live status-bar readout (position / HU / zoom / WL·WW).
+        m_impl->moveCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+        m_impl->moveCmd->SetCallback(&CVtkRenderView::OnVtkEvent);
+        m_impl->moveCmd->SetClientData(this);
+        m_impl->interactor->AddObserver(vtkCommand::MouseMoveEvent, m_impl->moveCmd);
+    }
 
     // Centered WL/WW HUD popup, shown only while the user drags to window/level
     // (mockup state 2a).
@@ -270,6 +286,8 @@ void CVtkRenderView::OnVtkEvent(vtkObject* /*caller*/, unsigned long eid,
     auto* self = static_cast<CVtkRenderView*>(clientData);
     if (self == nullptr || !self->m_impl || !self->m_impl->viewer)
         return;
+    if (self->m_kind == ViewKind::Volume3D)
+        return;   // the 3D view is driven by the trackball style, not these
     auto* v = self->m_impl->viewer.Get();
 
     if (eid == vtkCommand::MouseMoveEvent)
@@ -657,6 +675,61 @@ void CVtkRenderView::ShowVolume(vtkImageData* volume, double windowLevel, double
     if (auto* cam = m_impl->viewer->GetRenderer()->GetActiveCamera())
         m_impl->refParallelScale = cam->GetParallelScale();   // this fit == 100% zoom
     m_impl->viewer->Render();
+}
+
+void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
+{
+    if (!m_impl || volume == nullptr || m_kind != ViewKind::Volume3D)
+        return;
+
+    m_impl->image = volume;
+
+    // Swap the 2D image viewer's renderer out for a dedicated volume renderer.
+    if (m_impl->volRenderer)
+        m_impl->renderWindow->RemoveRenderer(m_impl->volRenderer);
+    if (m_impl->viewer && m_impl->viewer->GetRenderer())
+        m_impl->renderWindow->RemoveRenderer(m_impl->viewer->GetRenderer());
+
+    m_impl->volMapper = vtkSmartPointer<vtkSmartVolumeMapper>::New();
+    m_impl->volMapper->SetInputData(volume);
+
+    auto color = vtkSmartPointer<vtkColorTransferFunction>::New();
+    color->AddRGBPoint(-1000.0, 0.00, 0.00, 0.00);
+    color->AddRGBPoint( -500.0, 0.30, 0.20, 0.15);
+    color->AddRGBPoint(   40.0, 0.80, 0.55, 0.45);   // soft tissue
+    color->AddRGBPoint(  400.0, 1.00, 0.92, 0.82);   // bone
+    color->AddRGBPoint( 1000.0, 1.00, 1.00, 1.00);
+
+    auto opacity = vtkSmartPointer<vtkPiecewiseFunction>::New();
+    opacity->AddPoint(-1000.0, 0.00);
+    opacity->AddPoint( -500.0, 0.00);
+    opacity->AddPoint(   40.0, 0.12);
+    opacity->AddPoint(  400.0, 0.40);
+    opacity->AddPoint( 1000.0, 0.85);
+
+    auto prop = vtkSmartPointer<vtkVolumeProperty>::New();
+    prop->SetColor(color);
+    prop->SetScalarOpacity(opacity);
+    prop->ShadeOn();
+    prop->SetInterpolationTypeToLinear();
+
+    m_impl->volume3d = vtkSmartPointer<vtkVolume>::New();
+    m_impl->volume3d->SetMapper(m_impl->volMapper);
+    m_impl->volume3d->SetProperty(prop);
+
+    m_impl->volRenderer = vtkSmartPointer<vtkRenderer>::New();
+    m_impl->volRenderer->SetBackground(theme::kViewportBgR, theme::kViewportBgG, theme::kViewportBgB);
+    m_impl->volRenderer->AddVolume(m_impl->volume3d);
+    m_impl->volRenderer->AddViewProp(m_impl->annotation);   // keep the "3D (Volume)" label
+    m_impl->volRenderer->ResetCamera();
+    m_impl->renderWindow->AddRenderer(m_impl->volRenderer);
+
+    // 3D navigation (rotate / zoom / pan) instead of the 2D image style.
+    auto style = vtkSmartPointer<vtkInteractorStyleTrackballCamera>::New();
+    m_impl->interactor->SetInteractorStyle(style);
+
+    m_impl->hasVolume = true;
+    m_impl->renderWindow->Render();
 }
 
 void CVtkRenderView::RenderNow()
