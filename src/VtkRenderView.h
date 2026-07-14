@@ -39,6 +39,10 @@ public:
     // (Axial=XY, Coronal=XZ, Sagittal=YZ). No-op for the 3D view.
     void ShowVolume(vtkImageData* volume, double windowLevel, double windowWidth);
 
+    // 3D volume rendering (only for the Volume3D view): ray-cast the HU volume
+    // with a CT transfer function and a trackball camera.
+    void ShowVolumeRendering(vtkImageData* volume);
+
     // Measurement (M3): left-click probes the HU value at the clicked voxel.
     void SetHuProbeMode(bool on);
     // Arm a new distance (mm) measurement: the user then clicks two points.
