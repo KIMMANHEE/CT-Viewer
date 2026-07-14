@@ -14,6 +14,15 @@ class vtkImageData;   // forward-declared; full type only needed in the .cpp
 class DicomSeriesLoader
 {
 public:
+    // Scan a directory and group files into series (metadata only, fast).
+    static void ScanDirectory(const CString& directory, std::vector<SeriesEntry>& out);
+
+    // Load a specific series (its file list) into an HU volume.
+    static vtkSmartPointer<vtkImageData> LoadSeries(const std::vector<CString>& files,
+                                                    DicomVolumeMeta& meta,
+                                                    CString& error);
+
+    // Convenience: scan `directory` and load its largest series.
     static vtkSmartPointer<vtkImageData> Load(const CString& directory,
                                               DicomVolumeMeta& meta,
                                               CString& error);

@@ -49,10 +49,10 @@ void CViewportContainer::OnDraw(CDC* /*pDC*/)
     // Nothing to draw here — each child CVtkRenderView renders itself.
 }
 
-bool CViewportContainer::LoadDicomDirectory(const CString& directory,
-                                            DicomVolumeMeta& meta, CString& error)
+bool CViewportContainer::ShowVolumeFromFiles(const std::vector<CString>& files,
+                                             DicomVolumeMeta& meta, CString& error)
 {
-    vtkSmartPointer<vtkImageData> volume = DicomSeriesLoader::Load(directory, meta, error);
+    vtkSmartPointer<vtkImageData> volume = DicomSeriesLoader::LoadSeries(files, meta, error);
     if (volume == nullptr)
         return false;
 
@@ -64,6 +64,37 @@ bool CViewportContainer::LoadDicomDirectory(const CString& directory,
 
     LayoutViews();
     return true;
+}
+
+bool CViewportContainer::OpenDirectory(const CString& directory,
+                                       std::vector<SeriesEntry>& seriesOut,
+                                       int& selectedIndex, DicomVolumeMeta& meta, CString& error)
+{
+    DicomSeriesLoader::ScanDirectory(directory, m_seriesList);
+    if (m_seriesList.empty())
+    {
+        error = _T("No readable DICOM series found in the selected directory.");
+        return false;
+    }
+
+    // Default to the largest series (most images).
+    size_t best = 0;
+    for (size_t i = 1; i < m_seriesList.size(); ++i)
+        if (m_seriesList[i].imageCount > m_seriesList[best].imageCount) best = i;
+
+    selectedIndex = static_cast<int>(best);
+    seriesOut = m_seriesList;
+    return ShowVolumeFromFiles(m_seriesList[best].files, meta, error);
+}
+
+bool CViewportContainer::LoadSeriesIndex(int index, DicomVolumeMeta& meta, CString& error)
+{
+    if (index < 0 || index >= static_cast<int>(m_seriesList.size()))
+    {
+        error = _T("Invalid series index.");
+        return false;
+    }
+    return ShowVolumeFromFiles(m_seriesList[index].files, meta, error);
 }
 
 void CViewportContainer::SetViewListener(IViewListener* listener)

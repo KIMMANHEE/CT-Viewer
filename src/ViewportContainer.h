@@ -21,9 +21,13 @@ protected:
 public:
     void OnDraw(CDC* pDC) override;   // required by CView; VTK does the real drawing
 
-    // Load a DICOM directory into a shared HU volume and show it in the three
-    // planar views. Returns false with a reason in `error` on failure.
-    bool LoadDicomDirectory(const CString& directory, DicomVolumeMeta& meta, CString& error);
+    // Scan a directory into series, then load the largest one. Returns the
+    // series list and the loaded index. False (with `error`) on failure.
+    bool OpenDirectory(const CString& directory, std::vector<SeriesEntry>& seriesOut,
+                       int& selectedIndex, DicomVolumeMeta& meta, CString& error);
+
+    // Load a previously-scanned series by index.
+    bool LoadSeriesIndex(int index, DicomVolumeMeta& meta, CString& error);
 
     // Route viewport events (measurements) to the main frame's UI.
     void SetViewListener(IViewListener* listener);
@@ -37,6 +41,10 @@ protected:
     bool m_huMode = false;            // HU probe measurement mode
     bool m_crosshairMode = false;     // crosshair localize mode
     IViewListener* m_listener = nullptr;
+    std::vector<SeriesEntry> m_seriesList;   // series found in the open directory
+
+    bool ShowVolumeFromFiles(const std::vector<CString>& files,
+                             DicomVolumeMeta& meta, CString& error);
 
     void LayoutViews();
 

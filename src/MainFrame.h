@@ -32,6 +32,9 @@ protected:
     afx_msg void OnViewPatientPanel();
     afx_msg void OnUpdateViewPatientPanel(CCmdUI* pCmdUI);
     afx_msg void OnFileOpenDicom();
+    afx_msg LRESULT OnSeriesSelected(WPARAM wParam, LPARAM lParam);
+
+    void UpdatePatientPanel(const DicomVolumeMeta& meta);
 
     DECLARE_MESSAGE_MAP()
 };
