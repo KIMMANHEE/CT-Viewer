@@ -57,6 +57,43 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
         m_wndMenuBar.GetPaneStyle() | CBRS_SIZE_DYNAMIC | CBRS_TOOLTIPS | CBRS_FLYBY);
     m_wndMenuBar.EnableDocking(CBRS_ALIGN_ANY);
 
+    // --- Toolbar (text buttons; dark via the visual manager, no bitmap asset) ---
+    if (!m_wndToolBar.CreateEx(this, TBSTYLE_FLAT,
+            WS_CHILD | WS_VISIBLE | CBRS_TOP | CBRS_GRIPPER |
+            CBRS_TOOLTIPS | CBRS_FLYBY | CBRS_SIZE_DYNAMIC))
+    {
+        TRACE0("Failed to create toolbar\n");
+        return -1;
+    }
+    {
+        struct TBItem { UINT id; LPCTSTR text; };
+        const TBItem toolbarItems[] = {
+            { ID_FILE_OPEN_DICOM, _T("Open") },
+            { 0, nullptr },                        // separator
+            { ID_VIEW_LAYOUT_3, _T("3-Split") },
+            { ID_VIEW_LAYOUT_4, _T("4-Split") },
+            { ID_VIEW_CROSSHAIR, _T("Crosshair") },
+            { 0, nullptr },
+            { ID_MEASURE_LENGTH, _T("Length") },
+            { ID_MEASURE_HU, _T("HU") },
+            { ID_MEASURE_CLEAR, _T("Clear") },
+        };
+        for (const auto& it : toolbarItems)
+        {
+            if (it.id == 0)
+            {
+                m_wndToolBar.InsertSeparator();
+                continue;
+            }
+            CMFCToolBarButton button(it.id, -1, it.text);
+            button.m_bText = TRUE;      // text-only button
+            button.m_bImage = FALSE;
+            m_wndToolBar.InsertButton(button);
+        }
+    }
+    m_wndToolBar.SetPaneStyle(m_wndToolBar.GetPaneStyle() | CBRS_TOOLTIPS | CBRS_FLYBY);
+    m_wndToolBar.EnableDocking(CBRS_ALIGN_ANY);
+
     // --- Status bar ---
     if (!m_wndStatusBar.Create(this) ||
         !m_wndStatusBar.SetIndicators(s_indicators, _countof(s_indicators)))
@@ -87,6 +124,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
     EnableAutoHidePanes(CBRS_ALIGN_ANY);
     EnableDocking(CBRS_ALIGN_ANY);
     DockPane(&m_wndMenuBar);
+    DockPane(&m_wndToolBar);
 
     if (!m_wndLeftPanel.Create(_T("Patient / Series"), this, CRect(0, 0, 260, 400),
                                TRUE, ID_VIEW_PATIENTPANEL,
