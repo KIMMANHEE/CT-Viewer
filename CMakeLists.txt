@@ -53,8 +53,6 @@ find_package(VTK CONFIG REQUIRED
     RenderingFreeType
     RenderingOpenGL2        # vtkWin32OpenGLRenderWindow / vtkGenericOpenGLRenderWindow
     RenderingUI             # vtkWin32RenderWindowInteractor
-    RenderingVolume         # vtkVolume / vtkVolumeProperty / vtkSmartVolumeMapper
-    RenderingVolumeOpenGL2  # GPU volume ray casting backend
 )
 
 # ---------------------------------------------------------------------------

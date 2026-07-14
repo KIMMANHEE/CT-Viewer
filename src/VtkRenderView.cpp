@@ -42,11 +42,7 @@
 #include <vtkActor.h>
 #include <vtkProperty.h>
 #include <vtkCamera.h>
-#include <vtkSmartVolumeMapper.h>
-#include <vtkVolume.h>
-#include <vtkVolumeProperty.h>
-#include <vtkColorTransferFunction.h>
-#include <vtkPiecewiseFunction.h>
+#include <vtkFlyingEdges3D.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 
 #ifdef _DEBUG
@@ -88,10 +84,11 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkLineSource>              chSrcH, chSrcV;
     vtkSmartPointer<vtkActor>                   chActH, chActV;
 
-    // 3D volume rendering (Volume3D view only).
+    // 3D view (Volume3D only): bone isosurface (the vcpkg VTK build lacks the
+    // OpenGL volume-rendering module, so we use a polygonal surface instead).
     vtkSmartPointer<vtkRenderer>                volRenderer;
-    vtkSmartPointer<vtkSmartVolumeMapper>       volMapper;
-    vtkSmartPointer<vtkVolume>                  volume3d;
+    vtkSmartPointer<vtkFlyingEdges3D>           surfFilter;
+    vtkSmartPointer<vtkActor>                   surfActor;
     unsigned long huObserverTag = 0;
     unsigned long crosshairTag = 0;
     bool hasVolume = false;
@@ -684,42 +681,31 @@ void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
 
     m_impl->image = volume;
 
-    // Swap the 2D image viewer's renderer out for a dedicated volume renderer.
+    // Swap the 2D image viewer's renderer out for a dedicated 3D renderer.
     if (m_impl->volRenderer)
         m_impl->renderWindow->RemoveRenderer(m_impl->volRenderer);
     if (m_impl->viewer && m_impl->viewer->GetRenderer())
         m_impl->renderWindow->RemoveRenderer(m_impl->viewer->GetRenderer());
 
-    m_impl->volMapper = vtkSmartPointer<vtkSmartVolumeMapper>::New();
-    m_impl->volMapper->SetInputData(volume);
+    // Bone isosurface (~300 HU). FlyingEdges is a fast marching-cubes variant.
+    m_impl->surfFilter = vtkSmartPointer<vtkFlyingEdges3D>::New();
+    m_impl->surfFilter->SetInputData(volume);
+    m_impl->surfFilter->SetValue(0, 300.0);
+    m_impl->surfFilter->ComputeNormalsOn();
+    m_impl->surfFilter->ComputeGradientsOff();
 
-    auto color = vtkSmartPointer<vtkColorTransferFunction>::New();
-    color->AddRGBPoint(-1000.0, 0.00, 0.00, 0.00);
-    color->AddRGBPoint( -500.0, 0.30, 0.20, 0.15);
-    color->AddRGBPoint(   40.0, 0.80, 0.55, 0.45);   // soft tissue
-    color->AddRGBPoint(  400.0, 1.00, 0.92, 0.82);   // bone
-    color->AddRGBPoint( 1000.0, 1.00, 1.00, 1.00);
+    auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+    mapper->SetInputConnection(m_impl->surfFilter->GetOutputPort());
+    mapper->ScalarVisibilityOff();
 
-    auto opacity = vtkSmartPointer<vtkPiecewiseFunction>::New();
-    opacity->AddPoint(-1000.0, 0.00);
-    opacity->AddPoint( -500.0, 0.00);
-    opacity->AddPoint(   40.0, 0.12);
-    opacity->AddPoint(  400.0, 0.40);
-    opacity->AddPoint( 1000.0, 0.85);
-
-    auto prop = vtkSmartPointer<vtkVolumeProperty>::New();
-    prop->SetColor(color);
-    prop->SetScalarOpacity(opacity);
-    prop->ShadeOn();
-    prop->SetInterpolationTypeToLinear();
-
-    m_impl->volume3d = vtkSmartPointer<vtkVolume>::New();
-    m_impl->volume3d->SetMapper(m_impl->volMapper);
-    m_impl->volume3d->SetProperty(prop);
+    m_impl->surfActor = vtkSmartPointer<vtkActor>::New();
+    m_impl->surfActor->SetMapper(mapper);
+    m_impl->surfActor->GetProperty()->SetColor(0.90, 0.85, 0.78);   // bone
+    m_impl->surfActor->GetProperty()->SetSpecular(0.3);
 
     m_impl->volRenderer = vtkSmartPointer<vtkRenderer>::New();
     m_impl->volRenderer->SetBackground(theme::kViewportBgR, theme::kViewportBgG, theme::kViewportBgB);
-    m_impl->volRenderer->AddVolume(m_impl->volume3d);
+    m_impl->volRenderer->AddActor(m_impl->surfActor);
     m_impl->volRenderer->AddViewProp(m_impl->annotation);   // keep the "3D (Volume)" label
     m_impl->volRenderer->ResetCamera();
     m_impl->renderWindow->AddRenderer(m_impl->volRenderer);
