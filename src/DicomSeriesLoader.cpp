@@ -273,7 +273,7 @@ void DicomSeriesLoader::ScanDirectory(const CString& directory, std::vector<Seri
         DcmFileFormat ff;
         // Read metadata only (stop before pixel data) for a fast scan.
         if (ff.loadFileUntilTag(pathA.GetString(), EXS_Unknown, EGL_noChange,
-                                DCM_MaxReadLength, DCM_PixelData).bad())
+                                DCM_MaxReadLength, ERM_autoDetect, DCM_PixelData).bad())
             continue;
 
         DcmDataset* ds = ff.getDataset();
