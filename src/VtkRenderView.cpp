@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -89,6 +90,8 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkRenderer>                volRenderer;
     vtkSmartPointer<vtkFlyingEdges3D>           surfFilter;
     vtkSmartPointer<vtkActor>                   surfActor;
+    vtkSmartPointer<vtkCallbackCommand>         keyCmd;
+    double isoValue = 300.0;   // 3D isosurface threshold (HU)
     unsigned long huObserverTag = 0;
     unsigned long crosshairTag = 0;
     bool hasVolume = false;
@@ -687,10 +690,10 @@ void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
     if (m_impl->viewer && m_impl->viewer->GetRenderer())
         m_impl->renderWindow->RemoveRenderer(m_impl->viewer->GetRenderer());
 
-    // Bone isosurface (~300 HU). FlyingEdges is a fast marching-cubes variant.
+    // Bone isosurface (adjustable HU). FlyingEdges is a fast marching-cubes variant.
     m_impl->surfFilter = vtkSmartPointer<vtkFlyingEdges3D>::New();
     m_impl->surfFilter->SetInputData(volume);
-    m_impl->surfFilter->SetValue(0, 300.0);
+    m_impl->surfFilter->SetValue(0, m_impl->isoValue);
     m_impl->surfFilter->ComputeNormalsOn();
     m_impl->surfFilter->ComputeGradientsOff();
 
@@ -714,8 +717,55 @@ void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
     auto style = vtkSmartPointer<vtkInteractorStyleTrackballCamera>::New();
     m_impl->interactor->SetInteractorStyle(style);
 
+    // '+' / '-' adjust the isosurface threshold (click the panel to focus first).
+    if (!m_impl->keyCmd)
+    {
+        m_impl->keyCmd = vtkSmartPointer<vtkCallbackCommand>::New();
+        m_impl->keyCmd->SetCallback(&CVtkRenderView::On3DKeyEvent);
+        m_impl->keyCmd->SetClientData(this);
+        m_impl->interactor->AddObserver(vtkCommand::KeyPressEvent, m_impl->keyCmd);
+    }
+
+    char label[64];
+    std::snprintf(label, sizeof(label), "3D iso: %.0f HU  (+/-)", m_impl->isoValue);
+    m_impl->annotation->SetText(2, label);
+
     m_impl->hasVolume = true;
     m_impl->renderWindow->Render();
+}
+
+void CVtkRenderView::SetIsoValue(double v)
+{
+    if (!m_impl || !m_impl->surfFilter || m_kind != ViewKind::Volume3D)
+        return;
+
+    m_impl->isoValue = std::max(-1000.0, std::min(v, 2500.0));
+    m_impl->surfFilter->SetValue(0, m_impl->isoValue);
+
+    char label[64];
+    std::snprintf(label, sizeof(label), "3D iso: %.0f HU  (+/-)", m_impl->isoValue);
+    m_impl->annotation->SetText(2, label);
+
+    if (m_impl->renderWindow)
+        m_impl->renderWindow->Render();
+}
+
+void CVtkRenderView::On3DKeyEvent(vtkObject* /*caller*/, unsigned long /*eid*/,
+                                  void* clientData, void* /*callData*/)
+{
+    auto* self = static_cast<CVtkRenderView*>(clientData);
+    if (self == nullptr || !self->m_impl || !self->m_impl->interactor)
+        return;
+
+    const char* sym = self->m_impl->interactor->GetKeySym();
+    if (sym == nullptr)
+        return;
+
+    const std::string key = sym;
+    if (key == "plus" || key == "equal" || key == "KP_Add" || key == "Up")
+        self->SetIsoValue(self->m_impl->isoValue + 50.0);
+    else if (key == "minus" || key == "underscore" || key == "KP_Subtract" || key == "Down")
+        self->SetIsoValue(self->m_impl->isoValue - 50.0);
 }
 
 void CVtkRenderView::RenderNow()
