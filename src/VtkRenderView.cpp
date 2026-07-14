@@ -43,7 +43,11 @@
 #include <vtkActor.h>
 #include <vtkProperty.h>
 #include <vtkCamera.h>
-#include <vtkFlyingEdges3D.h>
+#include <vtkSmartVolumeMapper.h>
+#include <vtkVolume.h>
+#include <vtkVolumeProperty.h>
+#include <vtkColorTransferFunction.h>
+#include <vtkPiecewiseFunction.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 
 #ifdef _DEBUG
@@ -85,13 +89,14 @@ struct CVtkRenderView::Impl
     vtkSmartPointer<vtkLineSource>              chSrcH, chSrcV;
     vtkSmartPointer<vtkActor>                   chActH, chActV;
 
-    // 3D view (Volume3D only): bone isosurface (the vcpkg VTK build lacks the
-    // OpenGL volume-rendering module, so we use a polygonal surface instead).
+    // 3D view (Volume3D only): GPU/CPU volume ray casting.
     vtkSmartPointer<vtkRenderer>                volRenderer;
-    vtkSmartPointer<vtkFlyingEdges3D>           surfFilter;
-    vtkSmartPointer<vtkActor>                   surfActor;
+    vtkSmartPointer<vtkSmartVolumeMapper>       volMapper;
+    vtkSmartPointer<vtkVolume>                  volume3d;
+    vtkSmartPointer<vtkColorTransferFunction>   volColor;
+    vtkSmartPointer<vtkPiecewiseFunction>       volOpacity;
     vtkSmartPointer<vtkCallbackCommand>         keyCmd;
-    double isoValue = 300.0;   // 3D isosurface threshold (HU)
+    double densityCenter = 200.0;   // HU center of the opacity ramp (+/- shifts it)
     unsigned long huObserverTag = 0;
     unsigned long crosshairTag = 0;
     bool hasVolume = false;
@@ -690,26 +695,38 @@ void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
     if (m_impl->viewer && m_impl->viewer->GetRenderer())
         m_impl->renderWindow->RemoveRenderer(m_impl->viewer->GetRenderer());
 
-    // Bone isosurface (adjustable HU). FlyingEdges is a fast marching-cubes variant.
-    m_impl->surfFilter = vtkSmartPointer<vtkFlyingEdges3D>::New();
-    m_impl->surfFilter->SetInputData(volume);
-    m_impl->surfFilter->SetValue(0, m_impl->isoValue);
-    m_impl->surfFilter->ComputeNormalsOn();
-    m_impl->surfFilter->ComputeGradientsOff();
+    // GPU/CPU volume ray casting (SmartVolumeMapper auto-selects the backend).
+    m_impl->volMapper = vtkSmartPointer<vtkSmartVolumeMapper>::New();
+    m_impl->volMapper->SetInputData(volume);
+    m_impl->volMapper->SetBlendModeToComposite();
 
-    auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
-    mapper->SetInputConnection(m_impl->surfFilter->GetOutputPort());
-    mapper->ScalarVisibilityOff();
+    // CT color transfer function: air->black, soft tissue->tan, bone->white.
+    m_impl->volColor = vtkSmartPointer<vtkColorTransferFunction>::New();
+    m_impl->volColor->AddRGBPoint(-1000.0, 0.00, 0.00, 0.00);
+    m_impl->volColor->AddRGBPoint( -400.0, 0.20, 0.12, 0.08);
+    m_impl->volColor->AddRGBPoint(   40.0, 0.75, 0.52, 0.42);
+    m_impl->volColor->AddRGBPoint(  300.0, 0.95, 0.85, 0.75);
+    m_impl->volColor->AddRGBPoint( 1200.0, 1.00, 1.00, 1.00);
 
-    m_impl->surfActor = vtkSmartPointer<vtkActor>::New();
-    m_impl->surfActor->SetMapper(mapper);
-    m_impl->surfActor->GetProperty()->SetColor(0.90, 0.85, 0.78);   // bone
-    m_impl->surfActor->GetProperty()->SetSpecular(0.3);
+    m_impl->volOpacity = vtkSmartPointer<vtkPiecewiseFunction>::New();   // filled by SetIsoValue
+
+    auto prop = vtkSmartPointer<vtkVolumeProperty>::New();
+    prop->SetColor(m_impl->volColor);
+    prop->SetScalarOpacity(m_impl->volOpacity);
+    prop->ShadeOn();
+    prop->SetInterpolationTypeToLinear();
+    prop->SetAmbient(0.3);
+    prop->SetDiffuse(0.7);
+    prop->SetSpecular(0.2);
+
+    m_impl->volume3d = vtkSmartPointer<vtkVolume>::New();
+    m_impl->volume3d->SetMapper(m_impl->volMapper);
+    m_impl->volume3d->SetProperty(prop);
 
     m_impl->volRenderer = vtkSmartPointer<vtkRenderer>::New();
     m_impl->volRenderer->SetBackground(theme::kViewportBgR, theme::kViewportBgG, theme::kViewportBgB);
-    m_impl->volRenderer->AddActor(m_impl->surfActor);
-    m_impl->volRenderer->AddViewProp(m_impl->annotation);   // keep the "3D (Volume)" label
+    m_impl->volRenderer->AddVolume(m_impl->volume3d);
+    m_impl->volRenderer->AddViewProp(m_impl->annotation);   // keep the corner label
     m_impl->volRenderer->ResetCamera();
     m_impl->renderWindow->AddRenderer(m_impl->volRenderer);
 
@@ -717,7 +734,7 @@ void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
     auto style = vtkSmartPointer<vtkInteractorStyleTrackballCamera>::New();
     m_impl->interactor->SetInteractorStyle(style);
 
-    // '+' / '-' adjust the isosurface threshold (click the panel to focus first).
+    // '+' / '-' shift the opacity ramp (click the panel to focus first).
     if (!m_impl->keyCmd)
     {
         m_impl->keyCmd = vtkSmartPointer<vtkCallbackCommand>::New();
@@ -726,24 +743,27 @@ void CVtkRenderView::ShowVolumeRendering(vtkImageData* volume)
         m_impl->interactor->AddObserver(vtkCommand::KeyPressEvent, m_impl->keyCmd);
     }
 
-    char label[64];
-    std::snprintf(label, sizeof(label), "3D iso: %.0f HU  (+/-)", m_impl->isoValue);
-    m_impl->annotation->SetText(2, label);
-
     m_impl->hasVolume = true;
-    m_impl->renderWindow->Render();
+    SetIsoValue(m_impl->densityCenter);   // builds the opacity ramp + label + renders
 }
 
 void CVtkRenderView::SetIsoValue(double v)
 {
-    if (!m_impl || !m_impl->surfFilter || m_kind != ViewKind::Volume3D)
+    if (!m_impl || !m_impl->volOpacity || m_kind != ViewKind::Volume3D)
         return;
 
-    m_impl->isoValue = std::max(-1000.0, std::min(v, 2500.0));
-    m_impl->surfFilter->SetValue(0, m_impl->isoValue);
+    m_impl->densityCenter = std::max(-500.0, std::min(v, 1500.0));
+    const double c = m_impl->densityCenter;
 
-    char label[64];
-    std::snprintf(label, sizeof(label), "3D iso: %.0f HU  (+/-)", m_impl->isoValue);
+    // Opacity ramp: transparent below (c-250), ramping up so denser tissue shows.
+    m_impl->volOpacity->RemoveAllPoints();
+    m_impl->volOpacity->AddPoint(c - 250.0, 0.00);
+    m_impl->volOpacity->AddPoint(c,          0.10);
+    m_impl->volOpacity->AddPoint(c + 300.0,  0.55);
+    m_impl->volOpacity->AddPoint(c + 800.0,  0.90);
+
+    char label[72];
+    std::snprintf(label, sizeof(label), "3D volume  center: %.0f HU  (+/-)", c);
     m_impl->annotation->SetText(2, label);
 
     if (m_impl->renderWindow)
@@ -763,9 +783,9 @@ void CVtkRenderView::On3DKeyEvent(vtkObject* /*caller*/, unsigned long /*eid*/,
 
     const std::string key = sym;
     if (key == "plus" || key == "equal" || key == "KP_Add" || key == "Up")
-        self->SetIsoValue(self->m_impl->isoValue + 50.0);
+        self->SetIsoValue(self->m_impl->densityCenter + 50.0);
     else if (key == "minus" || key == "underscore" || key == "KP_Subtract" || key == "Down")
-        self->SetIsoValue(self->m_impl->isoValue - 50.0);
+        self->SetIsoValue(self->m_impl->densityCenter - 50.0);
 }
 
 void CVtkRenderView::RenderNow()
