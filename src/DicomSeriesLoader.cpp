@@ -19,6 +19,8 @@
 #include "dcmtk/dcmdata/dctk.h"
 #include "dcmtk/dcmdata/dcfilefo.h"
 #include "dcmtk/dcmdata/dcdeftag.h"
+#include "dcmtk/dcmdata/dcrledrg.h"   // RLE decoder
+#include "dcmtk/dcmjpeg/djdecode.h"   // JPEG decoders
 
 #include <vtkImageData.h>
 #include <vtkSmartPointer.h>
@@ -35,6 +37,63 @@ struct SliceData
 CString ToCString(const OFString& s)
 {
     return CString(s.c_str());
+}
+
+// Register decompression codecs once so compressed transfer syntaxes
+// (JPEG / JPEG lossless / RLE) can be decoded (기획서 §3.1). JPEG-LS needs the
+// dcmtk[charls] feature and is added later.
+void EnsureCodecs()
+{
+    static bool done = false;
+    if (done) return;
+    DJDecoderRegistration::registerCodecs();     // dcmjpeg
+    DcmRLEDecoderRegistration::registerCodecs(); // RLE
+    done = true;
+}
+
+// Fetch item 0 of a nested sequence from an item; false if absent.
+bool GetSeqItem(DcmItem* parent, const DcmTagKey& seqTag, DcmItem*& item)
+{
+    item = nullptr;
+    return parent && parent->findAndGetSequenceItem(seqTag, item, 0).good() && item != nullptr;
+}
+
+// Per-frame rescale, falling back to shared functional group then top level.
+void GetFrameRescale(DcmItem* frame, DcmItem* shared, DcmDataset* ds,
+                     double& slope, double& intercept)
+{
+    slope = 1.0; intercept = 0.0;
+    DcmItem* pvt = nullptr;
+    if (GetSeqItem(frame, DCM_PixelValueTransformationSequence, pvt) ||
+        GetSeqItem(shared, DCM_PixelValueTransformationSequence, pvt))
+    {
+        Float64 v;
+        if (pvt->findAndGetFloat64(DCM_RescaleSlope, v).good())     slope = v;
+        if (pvt->findAndGetFloat64(DCM_RescaleIntercept, v).good()) intercept = v;
+    }
+    else
+    {
+        Float64 v;
+        if (ds->findAndGetFloat64(DCM_RescaleSlope, v).good())     slope = v;
+        if (ds->findAndGetFloat64(DCM_RescaleIntercept, v).good()) intercept = v;
+    }
+}
+
+// Per-frame slice z position (ImagePositionPatient[2]).
+double GetFramePosZ(DcmItem* frame, DcmItem* shared, DcmDataset* ds)
+{
+    DcmItem* pp = nullptr;
+    Float64 v = 0.0;
+    if (GetSeqItem(frame, DCM_PlanePositionSequence, pp) ||
+        GetSeqItem(shared, DCM_PlanePositionSequence, pp))
+    {
+        if (pp->findAndGetFloat64(DCM_ImagePositionPatient, v, 2).good()) return v;
+    }
+    else if (ds->findAndGetFloat64(DCM_ImagePositionPatient, v, 2).good())
+    {
+        return v;
+    }
+    return 0.0;
 }
 
 // Read patient / geometry metadata from the first usable dataset.
@@ -70,6 +129,26 @@ void ReadMeta(DcmDataset* ds, DicomVolumeMeta& m)
 
     if (ds->findAndGetFloat64(DCM_WindowCenter, v, 0).good()) m.windowLevel = v;
     if (ds->findAndGetFloat64(DCM_WindowWidth,  v, 0).good()) m.windowWidth = v;
+
+    // Enhanced multiframe: geometry/window live in the Shared Functional Groups.
+    DcmItem* shared = nullptr;
+    if (ds->findAndGetSequenceItem(DCM_SharedFunctionalGroupsSequence, shared, 0).good() && shared)
+    {
+        DcmItem* pm = nullptr;
+        if (GetSeqItem(shared, DCM_PixelMeasuresSequence, pm))
+        {
+            if (pm->findAndGetFloat64(DCM_PixelSpacing, v, 0).good()) m.spacingY = v;
+            if (pm->findAndGetFloat64(DCM_PixelSpacing, v, 1).good()) m.spacingX = v;
+            if (pm->findAndGetFloat64(DCM_SpacingBetweenSlices, v).good() && v > 1e-6) m.spacingZ = v;
+            else if (pm->findAndGetFloat64(DCM_SliceThickness, v).good() && v > 1e-6)  m.spacingZ = v;
+        }
+        DcmItem* voi = nullptr;
+        if (GetSeqItem(shared, DCM_FrameVOILUTSequence, voi))
+        {
+            if (voi->findAndGetFloat64(DCM_WindowCenter, v, 0).good()) m.windowLevel = v;
+            if (voi->findAndGetFloat64(DCM_WindowWidth,  v, 0).good()) m.windowWidth = v;
+        }
+    }
 }
 
 // Decode one slice's pixels into HU. Returns false if it can't be read or the
@@ -117,12 +196,69 @@ bool ReadSlice(DcmDataset* ds, int refRows, int refCols, SliceData& out)
     return true;
 }
 
+// Enhanced multiframe CT: one file holds many frames, with per-frame geometry
+// in the Per-Frame Functional Groups Sequence (기획서 §7). Append every frame
+// as its own SliceData.
+bool ReadMultiframe(DcmDataset* ds, int nframes, int rows, int cols,
+                    std::vector<SliceData>& out)
+{
+    if (rows <= 0 || cols <= 0 || nframes <= 0)
+        return false;
+
+    Uint16 pixelRep = 0;
+    ds->findAndGetUint16(DCM_PixelRepresentation, pixelRep);
+    const bool isSigned = (pixelRep == 1);
+
+    const unsigned long framePix = static_cast<unsigned long>(rows) * cols;
+    const Uint16* pix = nullptr;
+    unsigned long count = 0;
+    if (ds->findAndGetUint16Array(DCM_PixelData, pix, &count).bad() || pix == nullptr)
+        return false;
+    if (count < framePix * static_cast<unsigned long>(nframes))
+        return false;
+
+    DcmItem* shared = nullptr;
+    ds->findAndGetSequenceItem(DCM_SharedFunctionalGroupsSequence, shared, 0);
+
+    DcmSequenceOfItems* perFrame = nullptr;
+    ds->findAndGetSequence(DCM_PerFrameFunctionalGroupsSequence, perFrame);
+
+    for (int f = 0; f < nframes; ++f)
+    {
+        DcmItem* frame = (perFrame && static_cast<unsigned long>(f) < perFrame->card())
+                             ? perFrame->getItem(f) : nullptr;
+
+        double slope = 1.0, intercept = 0.0;
+        GetFrameRescale(frame, shared, ds, slope, intercept);
+        const double z = GetFramePosZ(frame, shared, ds);
+
+        SliceData sd;
+        sd.z = z;
+        sd.instance = f;
+        sd.hu.resize(framePix);
+        const Uint16* fp = pix + static_cast<size_t>(f) * framePix;
+        for (unsigned long i = 0; i < framePix; ++i)
+        {
+            const double raw = isSigned ? static_cast<double>(static_cast<Sint16>(fp[i]))
+                                        : static_cast<double>(fp[i]);
+            double hu = raw * slope + intercept;
+            if (hu > 32767.0) hu = 32767.0;
+            else if (hu < -32768.0) hu = -32768.0;
+            sd.hu[i] = static_cast<short>(std::lround(hu));
+        }
+        out.push_back(std::move(sd));
+    }
+    return true;
+}
+
 } // namespace
 
 vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
                                                       DicomVolumeMeta& meta,
                                                       CString& error)
 {
+    EnsureCodecs();   // so compressed (JPEG/RLE) pixel data can be decoded
+
     std::vector<SliceData> slices;
     int refRows = 0, refCols = 0;
     bool metaRead = false;
@@ -148,6 +284,9 @@ vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
         if (ds->findAndGetUint16(DCM_Rows, r).bad() || ds->findAndGetUint16(DCM_Columns, c).bad())
             continue;
 
+        Sint32 nframes = 1;
+        ds->findAndGetSint32(DCM_NumberOfFrames, nframes);   // absent -> stays 1
+
         if (!metaRead)
         {
             refRows = r;
@@ -156,14 +295,23 @@ vtkSmartPointer<vtkImageData> DicomSeriesLoader::Load(const CString& directory,
             metaRead = true;
         }
 
-        SliceData sd;
-        if (ReadSlice(ds, refRows, refCols, sd))
-            slices.push_back(std::move(sd));
+        if (nframes > 1)
+        {
+            // Enhanced multiframe: this one file provides many slices.
+            if (r == refRows && c == refCols)
+                ReadMultiframe(ds, nframes, r, c, slices);
+        }
+        else
+        {
+            SliceData sd;
+            if (ReadSlice(ds, refRows, refCols, sd))
+                slices.push_back(std::move(sd));
+        }
     }
 
     if (slices.empty())
     {
-        error = _T("No readable (uncompressed 16-bit) DICOM slices found in the selected directory.");
+        error = _T("No readable DICOM slices found in the selected directory.");
         return nullptr;
     }
 
