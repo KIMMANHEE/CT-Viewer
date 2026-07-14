@@ -8,7 +8,11 @@
     "dcmtk",
     {
       "name": "vtk",
-      "default-features": false
+      "default-features": false,
+      "comment": "opengl feature is what enables VTK_MODULE_ENABLE_VTK_RenderingVolumeOpenGL2 (on-screen volume rendering) in the vcpkg port.",
+      "features": [
+        "opengl"
+      ]
     }
   ]
 }
