@@ -105,8 +105,9 @@ void CLeftPanel::SetPatientField(const CString& key, const CString& value)
 
 void CLeftPanel::ClearPatientInfo()
 {
+    // Only the patient fields — the series list is owned by SetSeriesList and
+    // must not be wiped when the patient panel is refreshed.
     m_patientInfo.DeleteAllItems();
-    m_seriesList.DeleteAllItems();
 }
 
 void CLeftPanel::SetSeriesSummary(const CString& text)
